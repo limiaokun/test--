@@ -1,0 +1,37 @@
+from pathlib import Path
+
+import pytest
+from pydantic import ValidationError
+
+from issue_fix_bot.config import BotConfig, load_bot_config
+
+
+def test_missing_config_uses_defaults(tmp_path: Path) -> None:
+    config = load_bot_config(tmp_path / "missing.yml")
+    assert config.allowed_paths == ["**"]
+    assert ".github/workflows/**" in config.forbidden_paths
+    assert config.max_steps == 30
+
+
+def test_loads_yaml_config(tmp_path: Path) -> None:
+    path = tmp_path / "bot.yml"
+    path.write_text(
+        "model: deepseek/deepseek-flash\ntest_command: uv run pytest\nallowed_paths:\n  - src/**\n",
+        encoding="utf-8",
+    )
+    config = load_bot_config(path)
+    assert config.model == "deepseek/deepseek-flash"
+    assert config.test_command == "uv run pytest"
+    assert config.allowed_paths == ["src/**"]
+
+
+def test_rejects_unknown_config_keys(tmp_path: Path) -> None:
+    path = tmp_path / "bot.yml"
+    path.write_text("unknown_option: true\n", encoding="utf-8")
+    with pytest.raises(ValidationError):
+        load_bot_config(path)
+
+
+def test_rejects_empty_allowed_paths() -> None:
+    with pytest.raises(ValidationError):
+        BotConfig(allowed_paths=[])

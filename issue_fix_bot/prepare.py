@@ -1,0 +1,129 @@
+import json
+import os
+from pathlib import Path
+
+from issue_fix_bot.config import load_bot_config
+from issue_fix_bot.github_client import GitHubClient
+from issue_fix_bot.github_events import DEFAULT_TRIGGER, parse_issue_comment_event
+from issue_fix_bot.models import RunContext
+from issue_fix_bot.naming import branch_for_issue
+from issue_fix_bot.permissions import has_write_permission
+
+
+class PrepareError(RuntimeError):
+    pass
+
+
+def _write_outputs(path: Path | None, values: dict[str, str]) -> None:
+    if path is None:
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as handle:
+        for key, value in values.items():
+            handle.write(f"{key}={value.replace(chr(10), ' ')}\n")
+
+
+def _truncate(value: str, limit: int) -> str:
+    if len(value) <= limit:
+        return value
+    return value[:limit] + "\n...[truncated]"
+
+
+def prepare_run(
+    *,
+    event_path: Path,
+    repo_root: Path,
+    output_path: Path,
+    github_output: Path | None,
+    token: str,
+    trigger: str = DEFAULT_TRIGGER,
+    model_override: str | None = None,
+) -> int:
+    payload = json.loads(event_path.read_text(encoding="utf-8"))
+    event = parse_issue_comment_event(payload, trigger=trigger)
+    if event is None:
+        _write_outputs(github_output, {"should_run": "false"})
+        print("event does not require a bot run")
+        return 0
+
+    client = GitHubClient(token)
+    repo = client.get_repo(event.repository)
+    issue = client.get_issue(repo, event.issue_number)
+
+    permission = client.get_permission(repo, event.commenter)
+    if not has_write_permission(permission):
+        client.post_status(
+            issue,
+            f"@{event.commenter} 只有具备仓库写权限的维护者可以触发自动修复。",
+        )
+        _write_outputs(github_output, {"should_run": "false"})
+        print("commenter does not have write permission")
+        return 0
+
+    try:
+        config = load_bot_config(repo_root / ".github" / "issue-fix-bot.yml")
+    except Exception as exc:
+        client.post_status(issue, f"机器人配置无效，已停止运行：`{exc}`")
+        _write_outputs(github_output, {"should_run": "false"})
+        raise PrepareError(f"invalid bot config: {exc}") from exc
+
+    branch = branch_for_issue(event.issue_number)
+    existing_pr = client.get_open_pr_for_branch(repo, branch, event.base_branch)
+    if existing_pr is not None:
+        client.post_status(
+            issue,
+            f"Issue #{event.issue_number} 已有进行中的修复 PR：{existing_pr.html_url}",
+        )
+        _write_outputs(github_output, {"should_run": "false"})
+        print("an open pull request already exists for this issue")
+        return 0
+
+    base_sha = client.get_base_sha(repo, event.base_branch)
+    model_name = (
+        model_override
+        or config.model
+        or os.getenv("ISSUE_FIX_BOT_MODEL")
+        or "deepseek/deepseek-flash"
+    )
+    comments = client.get_issue_comments(issue)
+    run_url = None
+    if os.getenv("GITHUB_RUN_ID"):
+        run_url = (
+            f"{os.getenv('GITHUB_SERVER_URL', 'https://github.com')}/"
+            f"{event.repository}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
+        )
+
+    context = RunContext(
+        repository=event.repository,
+        issue_number=event.issue_number,
+        issue_title=event.issue_title,
+        issue_body=_truncate(event.issue_body, config.max_comment_chars),
+        issue_comments=[_truncate(comment, config.max_comment_chars) for comment in comments],
+        base_branch=event.base_branch,
+        base_sha=base_sha,
+        triggered_by=event.commenter,
+        trigger_comment_id=event.comment_id,
+        model_name=model_name,
+        run_url=run_url,
+        config=config,
+    )
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_text(context.model_dump_json(indent=2), encoding="utf-8")
+
+    run_link = f"\n\n运行记录：{run_url}" if run_url else ""
+    client.post_status(
+        issue,
+        f"已受理 Issue #{event.issue_number}。Agent 将在只读作业中分析代码、实施修改并运行测试。"
+        f"请勿重复触发。{run_link}",
+    )
+    _write_outputs(
+        github_output,
+        {
+            "should_run": "true",
+            "base_sha": base_sha,
+            "model_name": model_name,
+            "issue_number": str(event.issue_number),
+        },
+    )
+    print(f"prepared issue #{event.issue_number} at {base_sha}")
+    return 0

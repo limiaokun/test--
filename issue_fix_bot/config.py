@@ -1,0 +1,54 @@
+from pathlib import Path
+
+import yaml
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+
+class BotConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    model: str | None = None
+    test_command: str | None = None
+    allowed_paths: list[str] = Field(default_factory=lambda: ["**"])
+    forbidden_paths: list[str] = Field(
+        default_factory=lambda: [
+            ".git/**",
+            ".github/workflows/**",
+            ".github/issue-fix-bot.yml",
+            ".env",
+            ".env.*",
+            "**/__pycache__/**",
+            "**/*.py[cod]",
+            ".pytest_cache/**",
+            ".ruff_cache/**",
+            ".mypy_cache/**",
+        ]
+    )
+    max_steps: int = Field(default=30, ge=1, le=200)
+    timeout_seconds: int = Field(default=1800, ge=60, le=7200)
+    cost_limit: float = Field(default=3.0, gt=0, le=100)
+    max_patch_bytes: int = Field(default=2_000_000, ge=1024, le=20_000_000)
+    max_comment_chars: int = Field(default=20_000, ge=1000, le=60_000)
+
+    @field_validator("allowed_paths")
+    @classmethod
+    def allowed_paths_must_not_be_empty(cls, value: list[str]) -> list[str]:
+        if not value:
+            raise ValueError("allowed_paths must contain at least one pattern")
+        return value
+
+    @field_validator("forbidden_paths")
+    @classmethod
+    def forbidden_paths_must_not_contain_empty_values(cls, value: list[str]) -> list[str]:
+        if any(not item.strip() for item in value):
+            raise ValueError("forbidden_paths cannot contain empty patterns")
+        return value
+
+
+def load_bot_config(path: Path) -> BotConfig:
+    if not path.exists():
+        return BotConfig()
+    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    if not isinstance(data, dict):
+        raise ValueError(f"config must be a YAML mapping: {path}")
+    return BotConfig.model_validate(data)

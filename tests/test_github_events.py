@@ -1,0 +1,55 @@
+import copy
+
+import pytest
+
+from issue_fix_bot.github_events import parse_issue_comment_event
+
+
+def event_payload() -> dict:
+    return {
+        "action": "created",
+        "issue": {
+            "number": 42,
+            "title": "Example bug",
+            "body": "Something is broken",
+        },
+        "comment": {
+            "id": 100,
+            "body": "Please @BOT FIX THIS",
+            "user": {"login": "maintainer", "type": "User"},
+        },
+        "repository": {"full_name": "owner/repo", "default_branch": "main"},
+    }
+
+
+def test_parses_valid_trigger_case_insensitively() -> None:
+    event = parse_issue_comment_event(event_payload())
+    assert event is not None
+    assert event.issue_number == 42
+    assert event.commenter == "maintainer"
+    assert event.base_branch == "main"
+
+
+@pytest.mark.parametrize("action", ["edited", "deleted"])
+def test_ignores_non_created_comments(action: str) -> None:
+    payload = event_payload()
+    payload["action"] = action
+    assert parse_issue_comment_event(payload) is None
+
+
+def test_ignores_pull_request_comments() -> None:
+    payload = event_payload()
+    payload["issue"]["pull_request"] = {"url": "https://example.invalid/pr/1"}
+    assert parse_issue_comment_event(payload) is None
+
+
+def test_ignores_bot_comments() -> None:
+    payload = event_payload()
+    payload["comment"]["user"]["type"] = "Bot"
+    assert parse_issue_comment_event(payload) is None
+
+
+def test_ignores_comments_without_trigger() -> None:
+    payload = copy.deepcopy(event_payload())
+    payload["comment"]["body"] = "Thanks for the report"
+    assert parse_issue_comment_event(payload) is None

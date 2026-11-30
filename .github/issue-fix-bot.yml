@@ -1,0 +1,23 @@
+model: deepseek/deepseek-flash
+test_command: uv run pytest
+allowed_paths:
+  - "issue_fix_bot/**"
+  - "tests/**"
+  - "README.md"
+  - "pyproject.toml"
+forbidden_paths:
+  - ".git/**"
+  - ".github/workflows/**"
+  - ".github/issue-fix-bot.yml"
+  - ".env"
+  - ".env.*"
+  - "**/__pycache__/**"
+  - "**/*.py[cod]"
+  - ".pytest_cache/**"
+  - ".ruff_cache/**"
+  - ".mypy_cache/**"
+max_steps: 30
+timeout_seconds: 1800
+cost_limit: 3.0
+max_patch_bytes: 2000000
+max_comment_chars: 20000
