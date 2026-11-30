@@ -14,6 +14,11 @@ from issue_fix_bot.process import normalize_no_proxy_env
 from issue_fix_bot.publisher import publish_changes
 
 
+def _ping(_args: argparse.Namespace) -> int:
+    print("pong")
+    return 0
+
+
 def _token() -> str:
     token = os.getenv("GITHUB_TOKEN") or os.getenv("GH_TOKEN")
     if not token:
@@ -119,6 +124,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="issue-fix-bot")
     parser.add_argument("--version", action="version", version=__version__)
     subparsers = parser.add_subparsers(dest="command", required=True)
+
+    ping_parser = subparsers.add_parser("ping", help="check that the CLI is working")
+    ping_parser.set_defaults(func=_ping)
 
     prepare_parser = subparsers.add_parser("prepare", help="validate trigger and build run context")
     prepare_parser.add_argument("--event-path", default=os.getenv("GITHUB_EVENT_PATH"))
