@@ -13,7 +13,10 @@ class GitHubClient:
         return self.github.get_repo(full_name)
 
     def get_permission(self, repo: Repository, username: str) -> str:
-        return repo.get_collaborator_permission(username).permission
+        permission = repo.get_collaborator_permission(username)
+        if isinstance(permission, str):
+            return permission
+        return str(permission.permission)
 
     def get_issue(self, repo: Repository, issue_number: int) -> Issue:
         return repo.get_issue(issue_number)
