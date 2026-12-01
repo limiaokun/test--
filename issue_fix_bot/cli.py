@@ -19,6 +19,11 @@ def _ping(_args: argparse.Namespace) -> int:
     return 0
 
 
+def _status(_args: argparse.Namespace) -> int:
+    print("ok")
+    return 0
+
+
 def _token() -> str:
     token = os.getenv("GITHUB_TOKEN") or os.getenv("GH_TOKEN")
     if not token:
@@ -127,6 +132,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     ping_parser = subparsers.add_parser("ping", help="check that the CLI is working")
     ping_parser.set_defaults(func=_ping)
+
+    status_parser = subparsers.add_parser("status", help="check that the CLI is healthy")
+    status_parser.set_defaults(func=_status)
 
     prepare_parser = subparsers.add_parser("prepare", help="validate trigger and build run context")
     prepare_parser.add_argument("--event-path", default=os.getenv("GITHUB_EVENT_PATH"))
