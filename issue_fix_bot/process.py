@@ -13,8 +13,8 @@ SECRET_VALUE_PATTERNS = [
 
 # WSL's bash.exe cannot execute native Windows paths like C:/.../python.exe.
 _WSL_BASH_SUFFIXES = (
-    os.path.normcase(r"\system32\bash.exe"),
-    os.path.normcase(r"\windowsapps\bash.exe"),
+    "/system32/bash.exe",
+    "/windowsapps/bash.exe",
 )
 
 
@@ -23,7 +23,8 @@ def is_secret_env_key(key: str) -> bool:
 
 
 def _is_wsl_bash(path: str) -> bool:
-    normalized = os.path.normcase(os.path.abspath(path))
+    # Normalize Windows and POSIX separators/case so this works on any platform.
+    normalized = path.replace("\\", "/").lower()
     return any(normalized.endswith(suffix) for suffix in _WSL_BASH_SUFFIXES)
 
 
