@@ -68,6 +68,35 @@ def mint_installation_token(credentials: GitHubAppCredentials) -> str:
     return access.token
 
 
+def mint_token_for_repository(credentials: GitHubAppCredentials, repository: str) -> str:
+    """Mint an installation token scoped to the installation that owns repository."""
+    if "/" not in repository:
+        raise ValueError(f"repository must be owner/name, got {repository!r}")
+    owner, name = repository.split("/", 1)
+    auth = Auth.AppAuth(credentials.app_id, credentials.private_key)
+    integration = GithubIntegration(auth=auth)
+    installation_id = integration.get_repo_installation(owner, name).id
+    return integration.get_access_token(installation_id).token
+
+
+def resolve_token_for_repository(
+    repository: str,
+    env: dict[str, str] | None = None,
+) -> str:
+    """Prefer explicit GITHUB_TOKEN; otherwise mint an App token for this repository."""
+    source = os.environ if env is None else env
+    explicit = (source.get("GITHUB_TOKEN") or source.get("GH_TOKEN") or "").strip()
+    if explicit:
+        return explicit
+    credentials = load_app_credentials_from_env(source)
+    if credentials is None:
+        raise RuntimeError(
+            "GITHUB_TOKEN is required, or set ISSUE_FIX_BOT_APP_ID and "
+            "ISSUE_FIX_BOT_APP_PRIVATE_KEY"
+        )
+    return mint_token_for_repository(credentials, repository)
+
+
 def list_installed_repositories(
     credentials: GitHubAppCredentials,
 ) -> list[InstalledRepository]:

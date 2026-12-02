@@ -257,11 +257,8 @@ def _webhook_verify(args: argparse.Namespace) -> int:
 def _webhook_handle(args: argparse.Namespace) -> int:
     import json
 
-    from issue_fix_bot.webhook import (
-        WEBHOOK_DISPATCH_EVENT,
-        handle_webhook_delivery,
-        load_webhook_secret,
-    )
+    from issue_fix_bot.dispatch import execute_dispatch
+    from issue_fix_bot.webhook import handle_webhook_delivery, load_webhook_secret
 
     secret = args.secret or load_webhook_secret()
     if not secret:
@@ -273,58 +270,49 @@ def _webhook_handle(args: argparse.Namespace) -> int:
         "X-GitHub-Delivery": args.delivery or "local",
     }
     decision = handle_webhook_delivery(secret=secret, body=body, headers=headers)
+    result = execute_dispatch(
+        decision,
+        repo_root=Path(args.repo_root),
+        fleet_path=Path(args.fleet) if args.fleet else None,
+        dry_run=args.dry_run,
+    )
     print(
         json.dumps(
             {
                 "should_dispatch": decision.should_dispatch,
-                "reason": decision.reason,
-                "repository": decision.repository,
+                "dispatched": result.dispatched,
+                "reason": result.reason,
+                "repository": result.repository,
                 "delivery_id": decision.delivery_id,
+                "dry_run": result.dry_run,
             },
             indent=2,
         )
     )
-    if not decision.should_dispatch or args.dry_run:
-        return 0
-    if not decision.repository or decision.client_payload is None:
-        raise RuntimeError("dispatch requested but repository/payload missing")
-    client = GitHubClient(_token())
-    client.create_repository_dispatch(
-        client.get_repo(decision.repository),
-        event_type=WEBHOOK_DISPATCH_EVENT,
-        client_payload=decision.client_payload,
-    )
-    print(f"dispatched {WEBHOOK_DISPATCH_EVENT} to {decision.repository}")
     return 0
 
 
 def _webhook_serve(args: argparse.Namespace) -> int:
-    from issue_fix_bot.webhook import (
-        WEBHOOK_DISPATCH_EVENT,
-        load_webhook_secret,
-        serve_webhook,
-    )
+    from issue_fix_bot.dispatch import execute_dispatch
+    from issue_fix_bot.webhook import load_webhook_secret, serve_webhook
 
     secret = args.secret or load_webhook_secret()
     if not secret:
         raise RuntimeError("webhook secret required via --secret or ISSUE_FIX_BOT_WEBHOOK_SECRET")
+    repo_root = Path(args.repo_root)
+    fleet_path = Path(args.fleet) if args.fleet else None
 
     def on_decision(decision) -> None:
+        result = execute_dispatch(
+            decision,
+            repo_root=repo_root,
+            fleet_path=fleet_path,
+            dry_run=args.dry_run,
+        )
         print(
-            f"delivery={decision.delivery_id} repo={decision.repository} "
-            f"dispatch={decision.should_dispatch} reason={decision.reason}"
+            f"delivery={decision.delivery_id} repo={result.repository} "
+            f"dispatched={result.dispatched} reason={result.reason}"
         )
-        if not decision.should_dispatch or args.dry_run:
-            return
-        if not decision.repository or decision.client_payload is None:
-            raise RuntimeError("dispatch requested but repository/payload missing")
-        client = GitHubClient(_token())
-        client.create_repository_dispatch(
-            client.get_repo(decision.repository),
-            event_type=WEBHOOK_DISPATCH_EVENT,
-            client_payload=decision.client_payload,
-        )
-        print(f"dispatched {WEBHOOK_DISPATCH_EVENT} to {decision.repository}")
 
     server = serve_webhook(
         host=args.host,
@@ -338,6 +326,51 @@ def _webhook_serve(args: argparse.Namespace) -> int:
     except KeyboardInterrupt:
         print("shutting down")
         server.shutdown()
+    return 0
+
+
+def _fleet_status(args: argparse.Namespace) -> int:
+    from issue_fix_bot.cost import format_usd
+    from issue_fix_bot.dispatch import collect_fleet_status
+
+    report = collect_fleet_status(
+        repo_root=Path(args.repo_root),
+        fleet_path=Path(args.fleet) if args.fleet else None,
+        include_costs=not args.skip_costs,
+    )
+    fleet_label = str(report.fleet_path) if report.fleet_path else "(none)"
+    print(f"fleet: {fleet_label}")
+    print(f"enabled: {report.enabled_count}  disabled: {report.disabled_count}")
+    print(
+        f"fleet_daily_cost: {format_usd(report.fleet_daily_cost_usd)}"
+        + (
+            f" / limit {format_usd(report.fleet_daily_cost_limit)}"
+            if report.fleet_daily_cost_limit is not None
+            else ""
+        )
+    )
+    if (
+        report.fleet_daily_cost_limit is not None
+        and report.fleet_daily_cost_usd >= report.fleet_daily_cost_limit
+    ):
+        print("fleet_daily_cost: OVER LIMIT")
+    for row in report.repositories:
+        state = "enabled" if row.enabled else "disabled"
+        visibility = "private" if row.private else "public"
+        cost = (
+            format_usd(row.daily_cost_usd)
+            if row.daily_cost_usd is not None
+            else ("error" if row.cost_error else "-")
+        )
+        limit = format_usd(row.daily_cost_limit) if row.daily_cost_limit is not None else "-"
+        print(
+            f"{row.repository}\tinstallation={row.installation_id}\t{visibility}\t"
+            f"fleet={state}\tdaily={cost}\tlimit={limit}"
+        )
+        if row.disabled_reason:
+            print(f"  reason: {row.disabled_reason}")
+        if row.cost_error:
+            print(f"  cost_error: {row.cost_error}")
     return 0
 
 
@@ -510,6 +543,8 @@ def build_parser() -> argparse.ArgumentParser:
     webhook_handle_parser.add_argument("--event", default="issue_comment")
     webhook_handle_parser.add_argument("--delivery")
     webhook_handle_parser.add_argument("--secret")
+    webhook_handle_parser.add_argument("--repo-root", default=".")
+    webhook_handle_parser.add_argument("--fleet", default=None)
     webhook_handle_parser.add_argument(
         "--dry-run",
         action="store_true",
@@ -524,12 +559,32 @@ def build_parser() -> argparse.ArgumentParser:
     webhook_serve_parser.add_argument("--host", default="127.0.0.1")
     webhook_serve_parser.add_argument("--port", type=int, default=8787)
     webhook_serve_parser.add_argument("--secret")
+    webhook_serve_parser.add_argument("--repo-root", default=".")
+    webhook_serve_parser.add_argument("--fleet", default=None)
     webhook_serve_parser.add_argument(
         "--dry-run",
         action="store_true",
         help="accept deliveries without repository_dispatch",
     )
     webhook_serve_parser.set_defaults(func=_webhook_serve)
+
+    fleet_parser = subparsers.add_parser(
+        "fleet",
+        help="multi-repo control-plane commands",
+    )
+    fleet_sub = fleet_parser.add_subparsers(dest="fleet_command", required=True)
+    fleet_status_parser = fleet_sub.add_parser(
+        "status",
+        help="show App installations with fleet enablement and daily cost",
+    )
+    fleet_status_parser.add_argument("--repo-root", default=".")
+    fleet_status_parser.add_argument("--fleet", default=None)
+    fleet_status_parser.add_argument(
+        "--skip-costs",
+        action="store_true",
+        help="skip per-repo cost ledger lookups",
+    )
+    fleet_status_parser.set_defaults(func=_fleet_status)
     return parser
 
 

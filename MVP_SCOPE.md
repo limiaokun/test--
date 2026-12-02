@@ -10,7 +10,7 @@
 4. 机器人推送分支并创建 Draft Pull Request。
 5. 维护者审查 PR 后决定是否合并。
 
-当前能力：**每仓 Actions 触发、可选 App Webhook 中继、多模式命令、可选多模型 failover、Docker 沙箱、可选 GitHub App、最小多仓 fleet 策略**。
+当前能力：**每仓 Actions 执行、可选 App Webhook 中央门禁调度、多模式命令、可选多模型 failover、Docker 沙箱、可选 GitHub App、fleet 策略与跨仓状态**。
 
 ---
 
@@ -125,10 +125,9 @@
 
 ### 3.3 多仓库与多租户
 
-- 不做多仓库中央调度器 / 统一触发控制面（fleet 配置与 `repos` CLI 除外）。
+- 不做托管式多仓 SaaS / Web 控制台（本地 `fleet status` + webhook 中央门禁除外）。
 - 不做组织级权限系统。
 - 不做用户注册和登录。
-- 不做 Web 控制台。
 - 不做可视化任务仪表盘。
 
 ### 3.4 复杂 Agent 能力
@@ -227,15 +226,17 @@
 - [x] GitHub App 可选鉴权（installation token + Actions 回退 `GITHUB_TOKEN`）。
 - [x] 多仓库最小版：`issue-fix-bot.fleet.yml` 默认值/按仓覆盖 + `repos list|show`。
 - [x] App Webhook 最小版：签名校验 + `webhook serve|handle` → `repository_dispatch` + 评论去重。
+- [x] 多仓库中央调度最小版：fleet 门禁分发、按仓 App token、`fleet status` 成本汇总。
 
 ### 中线候选
 
-- 多仓库中央调度（跨仓统一触发/配额仪表；在 App + fleet + webhook 之上扩展）。
+- （中线已收完；后续见长线。）
 
 ### 长线候选
 
 - 任务队列（并发削峰、重试）。
 - Web 控制台 / 可视化仪表盘。
+- 托管式 Webhook 与多租户控制面。
 
 ### 明确后置（见「本期不做」）
 

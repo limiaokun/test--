@@ -52,6 +52,41 @@ def test_resolve_github_token_requires_credentials() -> None:
         resolve_github_token({})
 
 
+def test_mint_token_for_repository(monkeypatch) -> None:
+    from issue_fix_bot import github_app
+
+    class FakeAccess:
+        token = "ghs_repo_token"
+
+    class FakeInstallation:
+        id = 55
+
+    class FakeIntegration:
+        def __init__(self, auth) -> None:
+            self.auth = auth
+
+        def get_repo_installation(self, owner: str, name: str):
+            assert owner == "acme"
+            assert name == "widgets"
+            return FakeInstallation()
+
+        def get_access_token(self, installation_id: int):
+            assert installation_id == 55
+            return FakeAccess()
+
+    monkeypatch.setattr(github_app, "GithubIntegration", FakeIntegration)
+    monkeypatch.setattr(
+        github_app,
+        "Auth",
+        type("Auth", (), {"AppAuth": staticmethod(lambda app_id, key: (app_id, key))}),
+    )
+    token = github_app.mint_token_for_repository(
+        GitHubAppCredentials(app_id=1, private_key="pem"),
+        "acme/widgets",
+    )
+    assert token == "ghs_repo_token"
+
+
 def test_list_installed_repositories(monkeypatch) -> None:
     from issue_fix_bot import github_app
 

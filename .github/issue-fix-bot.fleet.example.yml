@@ -1,7 +1,9 @@
 # Copy to issue-fix-bot.fleet.yml to enable multi-repo policy overlays.
 # Merge order: BotConfig defaults < fleet.defaults < .github/issue-fix-bot.yml < repo.settings
+# Central webhook dispatch respects enabled / require_allowlist before repository_dispatch.
 
 require_allowlist: false
+fleet_daily_cost_limit: 50.0
 
 defaults:
   daily_cost_limit: 10.0

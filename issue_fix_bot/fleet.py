@@ -35,6 +35,7 @@ class FleetConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     require_allowlist: bool = False
+    fleet_daily_cost_limit: float | None = Field(default=None, ge=0.1, le=10_000)
     defaults: dict[str, Any] = Field(default_factory=dict)
     repositories: dict[str, RepoOverride] = Field(default_factory=dict)
 
