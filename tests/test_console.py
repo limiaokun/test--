@@ -1,0 +1,107 @@
+import json
+from pathlib import Path
+
+from issue_fix_bot.console import build_console_snapshot, render_console_html
+from issue_fix_bot.dispatch import FleetRepoStatus, FleetStatusReport
+from issue_fix_bot.queue import JobQueue, QueueSettings
+
+
+def test_build_snapshot_includes_queue_jobs(tmp_path: Path) -> None:
+    queue_dir = tmp_path / "queue"
+    settings = QueueSettings(
+        enabled=True,
+        directory=queue_dir,
+        max_inflight=2,
+        max_attempts=3,
+        retry_backoff_seconds=1.0,
+    )
+    JobQueue(settings).enqueue(
+        repository="owner/repo",
+        client_payload={"action": "created"},
+        delivery_id="d1",
+        reason="dispatch fix",
+    )
+    github = tmp_path / ".github"
+    github.mkdir()
+    (github / "issue-fix-bot.fleet.yml").write_text(
+        f"queue_enabled: true\nqueue_directory: {queue_dir.as_posix()}\n",
+        encoding="utf-8",
+    )
+
+    def fake_collect(**kwargs):
+        return FleetStatusReport(
+            repositories=[
+                FleetRepoStatus(
+                    repository="owner/repo",
+                    installation_id=1,
+                    private=False,
+                    enabled=True,
+                    disabled_reason=None,
+                    daily_cost_usd=0.5,
+                    daily_cost_limit=10.0,
+                )
+            ],
+            fleet_path=github / "issue-fix-bot.fleet.yml",
+            fleet_daily_cost_limit=20.0,
+            fleet_daily_cost_usd=0.5,
+            enabled_count=1,
+            disabled_count=0,
+        )
+
+    snapshot = build_console_snapshot(
+        repo_root=tmp_path,
+        include_costs=False,
+        collect_fleet=fake_collect,
+    )
+    assert snapshot.fleet is not None
+    assert snapshot.fleet["enabled_count"] == 1
+    assert snapshot.queue["pending"] == 1
+    assert snapshot.jobs[0]["repository"] == "owner/repo"
+
+    page = render_console_html(snapshot)
+    assert "issue-fix-bot" in page
+    assert "owner/repo" in page
+    assert "/api/status" in page
+
+
+def test_build_snapshot_records_fleet_error(tmp_path: Path) -> None:
+    def boom(**kwargs):
+        raise RuntimeError("no app credentials")
+
+    snapshot = build_console_snapshot(
+        repo_root=tmp_path,
+        collect_fleet=boom,
+    )
+    assert snapshot.fleet is None
+    assert snapshot.fleet_error is not None
+    assert "no app credentials" in snapshot.fleet_error
+    assert "RuntimeError" in render_console_html(snapshot)
+
+
+def test_console_api_status_roundtrip(tmp_path: Path) -> None:
+    import threading
+    import urllib.request
+
+    from issue_fix_bot.console import serve_console
+
+    server = serve_console(
+        host="127.0.0.1",
+        port=0,
+        repo_root=tmp_path,
+        include_costs=False,
+    )
+    host, port = server.server_address
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        with urllib.request.urlopen(f"http://{host}:{port}/api/status", timeout=5) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        assert "queue" in data
+        assert data["queue"]["pending"] == 0
+        with urllib.request.urlopen(f"http://{host}:{port}/", timeout=5) as resp:
+            body = resp.read().decode("utf-8")
+        assert "issue-fix-bot" in body
+        assert "Queue" in body
+    finally:
+        server.shutdown()
+        server.server_close()

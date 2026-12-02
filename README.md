@@ -180,6 +180,18 @@ uv run issue-fix-bot queue worker --once   # 处理一条后退出
 
 同一 `X-GitHub-Delivery` 只会入队一次。队列文件默认写在 `.issue-fix-bot/queue/`（已在 `.gitignore`）。
 
+## 本地 Web 控制台（最小版）
+
+只读运维面板，展示 fleet 启停/成本与队列任务；默认只监听本机：
+
+```bash
+uv run issue-fix-bot console serve
+# http://127.0.0.1:8788/
+# JSON: http://127.0.0.1:8788/api/status
+```
+
+页面可触发一次 `queue worker --once`。无登录、无公网暴露设计；需要远程访问时自行加反向代理与鉴权。
+
 ## 手动运行 Agent
 
 ```bash
@@ -214,8 +226,8 @@ uv run issue-fix-bot agent \
 ## 不做
 
 - 自动合并或部署
-- 托管式 Webhook SaaS / Web 控制台（本地 `fleet status` + `webhook serve` + 文件队列已提供最小版）
-- Web UI、用户系统、分布式消息队列
+- 托管式 Webhook SaaS / 带登录的多租户控制台（本地 `console serve` 已提供最小运维页）
+- 用户系统、分布式消息队列
 - 多 Agent 协作
 - Kubernetes 和生产监控
 

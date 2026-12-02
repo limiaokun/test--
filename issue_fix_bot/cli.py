@@ -406,6 +406,25 @@ def _queue_worker(args: argparse.Namespace) -> int:
     return 0
 
 
+def _console_serve(args: argparse.Namespace) -> int:
+    from issue_fix_bot.console import serve_console
+
+    server = serve_console(
+        host=args.host,
+        port=args.port,
+        repo_root=Path(args.repo_root),
+        fleet_path=Path(args.fleet) if args.fleet else None,
+        include_costs=not args.skip_costs,
+    )
+    print(f"console listening on http://{args.host}:{args.port}/")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("shutting down")
+        server.shutdown()
+    return 0
+
+
 def _fleet_status(args: argparse.Namespace) -> int:
     from issue_fix_bot.cost import format_usd
     from issue_fix_bot.dispatch import collect_fleet_status
@@ -692,6 +711,26 @@ def build_parser() -> argparse.ArgumentParser:
         help="seconds to sleep when idle (ignored with --once)",
     )
     queue_worker_parser.set_defaults(func=_queue_worker)
+
+    console_parser = subparsers.add_parser(
+        "console",
+        help="local operator web console for fleet and queue",
+    )
+    console_sub = console_parser.add_subparsers(dest="console_command", required=True)
+    console_serve_parser = console_sub.add_parser(
+        "serve",
+        help="serve a local read-mostly status UI (default 127.0.0.1)",
+    )
+    console_serve_parser.add_argument("--host", default="127.0.0.1")
+    console_serve_parser.add_argument("--port", type=int, default=8788)
+    console_serve_parser.add_argument("--repo-root", default=".")
+    console_serve_parser.add_argument("--fleet", default=None)
+    console_serve_parser.add_argument(
+        "--skip-costs",
+        action="store_true",
+        help="skip per-repo cost ledger lookups",
+    )
+    console_serve_parser.set_defaults(func=_console_serve)
     return parser
 
 
