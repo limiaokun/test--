@@ -160,6 +160,26 @@ uv run issue-fix-bot webhook handle --body body.json --signature "sha256=..." --
 
 本地可用 ngrok 等把 `8787` 暴露为 HTTPS。`--dry-run` 只解析/门禁，不真正 `repository_dispatch`。
 
+### 本地任务队列（削峰 / 重试）
+
+在 fleet 中打开队列后，webhook 只负责入队，由独立 worker 限流并发并重试：
+
+```yaml
+queue_enabled: true
+queue_directory: .issue-fix-bot/queue
+queue_max_inflight: 2
+queue_max_attempts: 3
+queue_retry_backoff_seconds: 5.0
+```
+
+```bash
+uv run issue-fix-bot queue status
+uv run issue-fix-bot queue worker          # 常驻
+uv run issue-fix-bot queue worker --once   # 处理一条后退出
+```
+
+同一 `X-GitHub-Delivery` 只会入队一次。队列文件默认写在 `.issue-fix-bot/queue/`（已在 `.gitignore`）。
+
 ## 手动运行 Agent
 
 ```bash
@@ -194,8 +214,8 @@ uv run issue-fix-bot agent \
 ## 不做
 
 - 自动合并或部署
-- 托管式 Webhook SaaS / Web 控制台（本地 `fleet status` + `webhook serve` 中央门禁已提供最小版）
-- Web UI、用户系统、任务队列
+- 托管式 Webhook SaaS / Web 控制台（本地 `fleet status` + `webhook serve` + 文件队列已提供最小版）
+- Web UI、用户系统、分布式消息队列
 - 多 Agent 协作
 - Kubernetes 和生产监控
 

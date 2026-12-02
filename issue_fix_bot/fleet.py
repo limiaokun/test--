@@ -36,8 +36,21 @@ class FleetConfig(BaseModel):
 
     require_allowlist: bool = False
     fleet_daily_cost_limit: float | None = Field(default=None, ge=0.1, le=10_000)
+    queue_enabled: bool = False
+    queue_directory: str = ".issue-fix-bot/queue"
+    queue_max_inflight: int = Field(default=2, ge=1, le=32)
+    queue_max_attempts: int = Field(default=3, ge=1, le=20)
+    queue_retry_backoff_seconds: float = Field(default=5.0, ge=0.1, le=3600)
     defaults: dict[str, Any] = Field(default_factory=dict)
     repositories: dict[str, RepoOverride] = Field(default_factory=dict)
+
+    @field_validator("queue_directory")
+    @classmethod
+    def queue_directory_must_not_be_blank(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("queue_directory must not be blank")
+        return cleaned
 
     @field_validator("defaults")
     @classmethod

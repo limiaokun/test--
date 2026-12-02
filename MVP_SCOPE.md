@@ -10,7 +10,7 @@
 4. 机器人推送分支并创建 Draft Pull Request。
 5. 维护者审查 PR 后决定是否合并。
 
-当前能力：**每仓 Actions 执行、可选 App Webhook 中央门禁调度、多模式命令、可选多模型 failover、Docker 沙箱、可选 GitHub App、fleet 策略与跨仓状态**。
+当前能力：**每仓 Actions 执行、可选 App Webhook 中央门禁调度、本地文件任务队列、多模式命令、可选多模型 failover、Docker 沙箱、可选 GitHub App、fleet 策略与跨仓状态**。
 
 ---
 
@@ -144,7 +144,7 @@
 - 不支持 GitLab。
 - 不支持自建 Git 服务。
 - 不搭建 Kubernetes 集群。
-- 不引入消息队列。
+- 不引入分布式消息队列（Redis/SQS 等；单机文件队列除外）。
 - 不引入分布式任务调度。
 - 不建设生产级监控平台。
 
@@ -227,6 +227,7 @@
 - [x] 多仓库最小版：`issue-fix-bot.fleet.yml` 默认值/按仓覆盖 + `repos list|show`。
 - [x] App Webhook 最小版：签名校验 + `webhook serve|handle` → `repository_dispatch` + 评论去重。
 - [x] 多仓库中央调度最小版：fleet 门禁分发、按仓 App token、`fleet status` 成本汇总。
+- [x] 本地任务队列最小版：文件队列、`queue_max_inflight`、退避重试、`queue worker`。
 
 ### 中线候选
 
@@ -234,9 +235,9 @@
 
 ### 长线候选
 
-- 任务队列（并发削峰、重试）。
 - Web 控制台 / 可视化仪表盘。
 - 托管式 Webhook 与多租户控制面。
+- 分布式消息队列（Redis/SQS 等；当前为单机文件队列）。
 
 ### 明确后置（见「本期不做」）
 

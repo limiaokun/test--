@@ -254,10 +254,66 @@ def _webhook_verify(args: argparse.Namespace) -> int:
     return 0 if ok else 1
 
 
+def _dispatch_or_enqueue(decision, *, repo_root: Path, fleet_path: Path | None, dry_run: bool):
+    from issue_fix_bot.dispatch import execute_dispatch
+    from issue_fix_bot.queue import enqueue_webhook_decision, load_queue_settings
+
+    settings = load_queue_settings(repo_root=repo_root, fleet_path=fleet_path)
+    if settings.enabled and decision.should_dispatch and not dry_run:
+        try:
+            job = enqueue_webhook_decision(
+                decision,
+                repo_root=repo_root,
+                fleet_path=fleet_path,
+            )
+        except PermissionError as exc:
+            return {
+                "should_dispatch": True,
+                "queued": False,
+                "dispatched": False,
+                "reason": str(exc),
+                "repository": decision.repository,
+                "delivery_id": decision.delivery_id,
+            }
+        if job is None:
+            return {
+                "should_dispatch": False,
+                "queued": False,
+                "dispatched": False,
+                "reason": decision.reason,
+                "repository": decision.repository,
+                "delivery_id": decision.delivery_id,
+            }
+        return {
+            "should_dispatch": True,
+            "queued": True,
+            "dispatched": False,
+            "job_id": job.id,
+            "reason": f"queued ({job.status})",
+            "repository": job.repository,
+            "delivery_id": decision.delivery_id,
+        }
+
+    result = execute_dispatch(
+        decision,
+        repo_root=repo_root,
+        fleet_path=fleet_path,
+        dry_run=dry_run,
+    )
+    return {
+        "should_dispatch": decision.should_dispatch,
+        "queued": False,
+        "dispatched": result.dispatched,
+        "reason": result.reason,
+        "repository": result.repository,
+        "delivery_id": decision.delivery_id,
+        "dry_run": result.dry_run,
+    }
+
+
 def _webhook_handle(args: argparse.Namespace) -> int:
     import json
 
-    from issue_fix_bot.dispatch import execute_dispatch
     from issue_fix_bot.webhook import handle_webhook_delivery, load_webhook_secret
 
     secret = args.secret or load_webhook_secret()
@@ -270,30 +326,17 @@ def _webhook_handle(args: argparse.Namespace) -> int:
         "X-GitHub-Delivery": args.delivery or "local",
     }
     decision = handle_webhook_delivery(secret=secret, body=body, headers=headers)
-    result = execute_dispatch(
+    payload = _dispatch_or_enqueue(
         decision,
         repo_root=Path(args.repo_root),
         fleet_path=Path(args.fleet) if args.fleet else None,
         dry_run=args.dry_run,
     )
-    print(
-        json.dumps(
-            {
-                "should_dispatch": decision.should_dispatch,
-                "dispatched": result.dispatched,
-                "reason": result.reason,
-                "repository": result.repository,
-                "delivery_id": decision.delivery_id,
-                "dry_run": result.dry_run,
-            },
-            indent=2,
-        )
-    )
+    print(json.dumps(payload, indent=2))
     return 0
 
 
 def _webhook_serve(args: argparse.Namespace) -> int:
-    from issue_fix_bot.dispatch import execute_dispatch
     from issue_fix_bot.webhook import load_webhook_secret, serve_webhook
 
     secret = args.secret or load_webhook_secret()
@@ -303,15 +346,16 @@ def _webhook_serve(args: argparse.Namespace) -> int:
     fleet_path = Path(args.fleet) if args.fleet else None
 
     def on_decision(decision) -> None:
-        result = execute_dispatch(
+        payload = _dispatch_or_enqueue(
             decision,
             repo_root=repo_root,
             fleet_path=fleet_path,
             dry_run=args.dry_run,
         )
         print(
-            f"delivery={decision.delivery_id} repo={result.repository} "
-            f"dispatched={result.dispatched} reason={result.reason}"
+            f"delivery={payload.get('delivery_id')} repo={payload.get('repository')} "
+            f"queued={payload.get('queued')} dispatched={payload.get('dispatched')} "
+            f"reason={payload.get('reason')}"
         )
 
     server = serve_webhook(
@@ -326,6 +370,39 @@ def _webhook_serve(args: argparse.Namespace) -> int:
     except KeyboardInterrupt:
         print("shutting down")
         server.shutdown()
+    return 0
+
+
+def _queue_status(args: argparse.Namespace) -> int:
+    from issue_fix_bot.queue import JobQueue, load_queue_settings
+
+    settings = load_queue_settings(
+        repo_root=Path(args.repo_root),
+        fleet_path=Path(args.fleet) if args.fleet else None,
+    )
+    stats = JobQueue(settings).stats()
+    print(f"directory: {stats.directory}")
+    print(f"enabled: {settings.enabled}")
+    print(f"max_inflight: {settings.max_inflight}")
+    print(f"max_attempts: {settings.max_attempts}")
+    print(
+        f"pending={stats.pending} running={stats.running} succeeded={stats.succeeded} "
+        f"failed={stats.failed} dead={stats.dead}"
+    )
+    return 0
+
+
+def _queue_worker(args: argparse.Namespace) -> int:
+    from issue_fix_bot.queue import run_worker
+
+    processed = run_worker(
+        repo_root=Path(args.repo_root),
+        fleet_path=Path(args.fleet) if args.fleet else None,
+        once=args.once,
+        poll_interval=args.poll_interval,
+    )
+    if args.once:
+        print(f"processed={processed}")
     return 0
 
 
@@ -585,6 +662,36 @@ def build_parser() -> argparse.ArgumentParser:
         help="skip per-repo cost ledger lookups",
     )
     fleet_status_parser.set_defaults(func=_fleet_status)
+
+    queue_parser = subparsers.add_parser(
+        "queue",
+        help="local dispatch queue for concurrency limits and retries",
+    )
+    queue_sub = queue_parser.add_subparsers(dest="queue_command", required=True)
+
+    queue_status_parser = queue_sub.add_parser("status", help="show queue counters")
+    queue_status_parser.add_argument("--repo-root", default=".")
+    queue_status_parser.add_argument("--fleet", default=None)
+    queue_status_parser.set_defaults(func=_queue_status)
+
+    queue_worker_parser = queue_sub.add_parser(
+        "worker",
+        help="drain queued repository_dispatch jobs",
+    )
+    queue_worker_parser.add_argument("--repo-root", default=".")
+    queue_worker_parser.add_argument("--fleet", default=None)
+    queue_worker_parser.add_argument(
+        "--once",
+        action="store_true",
+        help="process at most one ready job then exit",
+    )
+    queue_worker_parser.add_argument(
+        "--poll-interval",
+        type=float,
+        default=1.0,
+        help="seconds to sleep when idle (ignored with --once)",
+    )
+    queue_worker_parser.set_defaults(func=_queue_worker)
     return parser
 
 

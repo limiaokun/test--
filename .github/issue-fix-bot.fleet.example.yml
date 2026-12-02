@@ -5,6 +5,13 @@
 require_allowlist: false
 fleet_daily_cost_limit: 50.0
 
+# Local file queue for webhook fan-out (削峰 + 重试). Start: issue-fix-bot queue worker
+queue_enabled: false
+queue_directory: .issue-fix-bot/queue
+queue_max_inflight: 2
+queue_max_attempts: 3
+queue_retry_backoff_seconds: 5.0
+
 defaults:
   daily_cost_limit: 10.0
 
