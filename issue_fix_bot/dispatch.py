@@ -99,6 +99,7 @@ def execute_dispatch(
     fleet_path: Path | None = None,
     dry_run: bool = False,
     client_factory: Any | None = None,
+    token_env: dict[str, str] | None = None,
 ) -> DispatchResult:
     if not decision.should_dispatch:
         return DispatchResult(
@@ -136,7 +137,7 @@ def execute_dispatch(
             dry_run=True,
         )
 
-    token = resolve_token_for_repository(decision.repository)
+    token = resolve_token_for_repository(decision.repository, token_env)
     factory = client_factory or GitHubClient
     client = factory(token)
     client.create_repository_dispatch(

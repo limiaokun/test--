@@ -425,6 +425,31 @@ def _console_serve(args: argparse.Namespace) -> int:
     return 0
 
 
+def _controlplane_serve(args: argparse.Namespace) -> int:
+    from issue_fix_bot.controlplane import load_controlplane_config, serve_controlplane
+
+    config_path = Path(args.config)
+    config = load_controlplane_config(config_path)
+    if args.host:
+        config = config.model_copy(update={"host": args.host})
+    if args.port is not None:
+        config = config.model_copy(update={"port": args.port})
+    server, stop_event, _worker = serve_controlplane(
+        config=config,
+        base_dir=config_path.parent.resolve(),
+    )
+    print(f"control plane listening on http://{config.host}:{config.port}/")
+    for tenant_id in sorted(config.tenants):
+        print(f"  tenant={tenant_id} webhook=/t/{tenant_id}/webhook console=/t/{tenant_id}/")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("shutting down")
+        stop_event.set()
+        server.shutdown()
+    return 0
+
+
 def _fleet_status(args: argparse.Namespace) -> int:
     from issue_fix_bot.cost import format_usd
     from issue_fix_bot.dispatch import collect_fleet_status
@@ -731,6 +756,26 @@ def build_parser() -> argparse.ArgumentParser:
         help="skip per-repo cost ledger lookups",
     )
     console_serve_parser.set_defaults(func=_console_serve)
+
+    controlplane_parser = subparsers.add_parser(
+        "controlplane",
+        help="multi-tenant hosted webhook + console control plane",
+    )
+    controlplane_sub = controlplane_parser.add_subparsers(
+        dest="controlplane_command", required=True
+    )
+    controlplane_serve_parser = controlplane_sub.add_parser(
+        "serve",
+        help="serve /t/<tenant>/webhook and /t/<tenant>/ console with queue workers",
+    )
+    controlplane_serve_parser.add_argument(
+        "--config",
+        default=".github/issue-fix-bot.controlplane.yml",
+        help="path to control plane YAML",
+    )
+    controlplane_serve_parser.add_argument("--host", default=None)
+    controlplane_serve_parser.add_argument("--port", type=int, default=None)
+    controlplane_serve_parser.set_defaults(func=_controlplane_serve)
     return parser
 
 

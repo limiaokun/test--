@@ -94,7 +94,7 @@ def test_execute_dispatch_calls_client(tmp_path: Path, monkeypatch) -> None:
 
     monkeypatch.setattr(
         "issue_fix_bot.dispatch.resolve_token_for_repository",
-        lambda repository: "token",
+        lambda repository, env=None: "token",
     )
     decision = WebhookDecision(
         should_dispatch=True,
@@ -142,7 +142,7 @@ def test_collect_fleet_status(tmp_path: Path, monkeypatch) -> None:
 
     monkeypatch.setattr(
         "issue_fix_bot.dispatch.resolve_token_for_repository",
-        lambda repository: "token",
+        lambda repository, env=None: "token",
     )
     report = collect_fleet_status(
         repo_root=tmp_path,

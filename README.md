@@ -192,6 +192,25 @@ uv run issue-fix-bot console serve
 
 页面可触发一次 `queue worker --once`。无登录、无公网暴露设计；需要远程访问时自行加反向代理与鉴权。
 
+## 多租户控制面（托管式最小版）
+
+单进程同时提供：按租户 Webhook、租户控制台、后台 queue worker。参考 [`.github/issue-fix-bot.controlplane.example.yml`](.github/issue-fix-bot.controlplane.example.yml)：
+
+```bash
+cp .github/issue-fix-bot.controlplane.example.yml .github/issue-fix-bot.controlplane.yml
+# 为每个 tenant 配置 webhook_secret_env / app_*_env，并导出对应环境变量
+uv run issue-fix-bot controlplane serve --config .github/issue-fix-bot.controlplane.yml
+```
+
+路由：
+
+- `GET /`：租户列表
+- `POST /t/<tenant>/webhook`：该租户 App Webhook
+- `GET /t/<tenant>/`：该租户运维控制台
+- `GET /t/<tenant>/api/status`：JSON 状态
+
+每个 GitHub App 把 Webhook URL 指到对应 `/t/<tenant>/webhook`。这仍是自托管进程，不是托管 SaaS；鉴权与 TLS 需自行用反向代理补齐。
+
 ## 手动运行 Agent
 
 ```bash
@@ -226,7 +245,7 @@ uv run issue-fix-bot agent \
 ## 不做
 
 - 自动合并或部署
-- 托管式 Webhook SaaS / 带登录的多租户控制台（本地 `console serve` 已提供最小运维页）
+- 商业托管 SaaS / 带登录的多用户控制台（自托管 `controlplane serve` 多租户路由已提供最小版）
 - 用户系统、分布式消息队列
 - 多 Agent 协作
 - Kubernetes 和生产监控

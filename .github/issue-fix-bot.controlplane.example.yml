@@ -1,0 +1,24 @@
+# Copy to issue-fix-bot.controlplane.yml and point each tenant's App webhook to:
+#   https://<host>/t/<tenant>/webhook
+#
+# Secrets are read from environment variable *names* listed below (never commit secrets).
+
+host: 127.0.0.1
+port: 8787
+worker_poll_interval: 1.0
+
+tenants:
+  default:
+    webhook_secret_env: ISSUE_FIX_BOT_WEBHOOK_SECRET
+    app_id_env: ISSUE_FIX_BOT_APP_ID
+    app_private_key_env: ISSUE_FIX_BOT_APP_PRIVATE_KEY
+    fleet: .github/issue-fix-bot.fleet.yml
+    repo_root: .
+    include_costs: true
+  # example:
+  # acme:
+  #   webhook_secret_env: ACME_WEBHOOK_SECRET
+  #   app_id_env: ACME_APP_ID
+  #   app_private_key_env: ACME_APP_PRIVATE_KEY
+  #   fleet: tenants/acme/fleet.yml
+  #   repo_root: .

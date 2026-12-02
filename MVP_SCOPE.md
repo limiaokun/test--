@@ -10,7 +10,7 @@
 4. 机器人推送分支并创建 Draft Pull Request。
 5. 维护者审查 PR 后决定是否合并。
 
-当前能力：**每仓 Actions 执行、可选 App Webhook 中央门禁调度、本地文件任务队列、本地运维控制台、多模式命令、可选多模型 failover、Docker 沙箱、可选 GitHub App、fleet 策略与跨仓状态**。
+当前能力：**每仓 Actions 执行、可选 App Webhook 中央门禁调度、本地文件任务队列、本地/多租户运维控制面、多模式命令、可选多模型 failover、Docker 沙箱、可选 GitHub App、fleet 策略与跨仓状态**。
 
 ---
 
@@ -125,7 +125,7 @@
 
 ### 3.3 多仓库与多租户
 
-- 不做托管式多仓 SaaS / 带登录的多租户控制台（本地 `console serve` 除外）。
+- 不做商业托管 SaaS / 带登录的多用户控制台（自托管 `controlplane serve` 多租户路由除外）。
 - 不做组织级权限系统。
 - 不做用户注册和登录。
 
@@ -228,6 +228,7 @@
 - [x] 多仓库中央调度最小版：fleet 门禁分发、按仓 App token、`fleet status` 成本汇总。
 - [x] 本地任务队列最小版：文件队列、`queue_max_inflight`、退避重试、`queue worker`。
 - [x] 本地 Web 控制台最小版：`console serve` 展示 fleet/queue，附 `/api/status`。
+- [x] 多租户控制面最小版：`controlplane serve` 按 `/t/<tenant>/…` 路由 webhook/console/worker。
 
 ### 中线候选
 
@@ -235,9 +236,9 @@
 
 ### 长线候选
 
-- 托管式 Webhook 与多租户控制面。
 - 分布式消息队列（Redis/SQS 等；当前为单机文件队列）。
-- 带鉴权/多用户的可视化仪表盘（当前为本机只读控制台）。
+- 带鉴权/多用户的可视化仪表盘（当前为自托管只读控制台）。
+- 商业托管 SaaS 与计费。
 
 ### 明确后置（见「本期不做」）
 

@@ -263,6 +263,7 @@ def process_one_job(
     repo_root: Path,
     fleet_path: Path | None = None,
     client_factory: Any | None = None,
+    token_env: dict[str, str] | None = None,
 ) -> QueueJob | None:
     job = queue.claim_next()
     if job is None:
@@ -282,6 +283,7 @@ def process_one_job(
             fleet_path=fleet_path,
             dry_run=False,
             client_factory=client_factory,
+            token_env=token_env,
         )
         if result.dispatched:
             queue.mark_succeeded(job, reason=result.reason)
@@ -300,6 +302,7 @@ def run_worker(
     poll_interval: float = 1.0,
     client_factory: Any | None = None,
     queue: JobQueue | None = None,
+    token_env: dict[str, str] | None = None,
 ) -> int:
     settings = load_queue_settings(repo_root=repo_root, fleet_path=fleet_path)
     q = queue or JobQueue(settings)
@@ -310,6 +313,7 @@ def run_worker(
             repo_root=repo_root,
             fleet_path=fleet_path,
             client_factory=client_factory,
+            token_env=token_env,
         )
         if job is None:
             if once:
