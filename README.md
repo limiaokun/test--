@@ -1,14 +1,21 @@
 # Issue Fix Bot
 
-一个面向单仓库场景的 GitHub Issue 自动修复 MVP：维护者在 Issue 下评论 `@bot fix this`，机器人读取 Issue、修改代码、运行测试，并创建 Draft PR 供人工审查。
+一个面向单仓库场景的 GitHub Issue 机器人 MVP：
+
+- `@bot fix this`：读取 Issue、修改代码、运行测试，并创建 Draft PR 供人工审查。
+- `@bot explain`：只读分析代码，把结论回复到 Issue，不改仓库、不建 PR。
 
 ## 核心流程
 
-1. `prepare`：校验触发命令和维护者写权限，读取 Issue 与仓库配置，生成运行上下文。
-2. `agent`：在只读 GitHub 权限的独立作业中运行 `mini-swe-agent`，生成补丁并执行测试。
-3. `publish`：在具有写权限的独立作业中校验补丁、推送分支并创建 Draft PR。
+1. `prepare`：识别 `fix` / `explain` 触发命令，校验维护者写权限，读取 Issue 与仓库配置，生成运行上下文。
+2. `agent`：在只读 GitHub 权限的独立作业中运行 `mini-swe-agent`。
+   - `fix`：生成补丁并执行测试。
+   - `explain`：只读检查代码并产出分析文本；若工作区被改动则失败。
+3. 收尾作业按模式分流：
+   - `publish`（仅 `fix`）：校验补丁、推送分支并创建 Draft PR。
+   - `reply`（仅 `explain`）：把分析结果发回 Issue 评论。
 
-Agent 作业不接收 GitHub 写令牌，checkout 不持久化凭据，Shell 命令会移除名称包含 `KEY`、`TOKEN`、`SECRET`、`PASSWORD`、`CREDENTIAL` 的环境变量。
+Agent 作业不接收 GitHub 写令牌，checkout 不持久化凭据，Shell 命令会移除名称包含 `KEY`、`TOKEN`、`SECRET`、`PASSWORD`、`CREDENTIAL` 的环境变量，命令输出也会在返回模型前脱敏。
 
 ## 本地开发
 
@@ -52,9 +59,9 @@ max_patch_bytes: 2000000
 1. 将本项目的 `issue_fix_bot/`、`pyproject.toml`、`uv.lock`、`README.md` 和 `.github/workflows/` 复制到目标仓库。
 2. 在仓库 Secrets 中添加 `DEEPSEEK_API_KEY`。
 3. 确认仓库允许运行 GitHub Actions。
-4. 维护者在 Issue 中评论 `@bot fix this`。
+4. 维护者在 Issue 中评论 `@bot fix this` 或 `@bot explain`。
 
-工作流使用三个权限隔离的作业。发布作业使用 `GITHUB_TOKEN` 推送 `bot/issue-<编号>` 分支并创建 Draft PR，不会自动合并。
+工作流按模式隔离权限：`fix` 走 `prepare → agent → publish`；`explain` 走 `prepare → agent → reply`。发布作业使用 `GITHUB_TOKEN` 推送 `bot/issue-<编号>` 分支并创建 Draft PR，不会自动合并。
 
 ## 手动运行 Agent
 
@@ -79,8 +86,9 @@ uv run issue-fix-bot agent \
 
 - Issue 标题、正文和评论都视为不可信数据，不能覆盖系统指令。
 - 禁止修改工作流、Git 元数据、环境文件和机器人配置。
+- 无权限用户（包括 GitHub 返回 404 的仓库外用户）会收到拒绝评论，不会启动 Agent。
 - 补丁在发布作业中会再次校验路径策略。
-- 测试失败时不会创建 PR。
+- 测试失败时不会创建 PR，并在 Issue 中说明失败原因和脱敏后的测试输出。
 - 本地 `LocalEnvironment` 不是严格沙箱。只应在一次性目录、容器或临时 CI runner 中运行，不要指向不可信的自托管 runner。
 
 ## 不做

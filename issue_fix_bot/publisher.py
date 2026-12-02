@@ -2,8 +2,6 @@ import html
 import subprocess
 from pathlib import Path
 
-from github.PullRequest import PullRequest
-
 from issue_fix_bot.github_client import GitHubClient
 from issue_fix_bot.models import AgentResult, PublishResult, RunContext
 from issue_fix_bot.naming import branch_for_issue
@@ -84,7 +82,7 @@ def publish_changes(
     branch = branch_for_issue(context.issue_number)
     repo = client.get_repo(context.repository)
     existing_pr = client.get_open_pr_for_branch(repo, branch, context.base_branch)
-    if isinstance(existing_pr, PullRequest):
+    if existing_pr is not None:
         return PublishResult(
             status="skipped",
             branch=branch,

@@ -11,14 +11,54 @@ SECRET_VALUE_PATTERNS = [
     re.compile(r"github_pat_[A-Za-z0-9_]{20,}"),
 ]
 
+# WSL's bash.exe cannot execute native Windows paths like C:/.../python.exe.
+_WSL_BASH_SUFFIXES = (
+    os.path.normcase(r"\system32\bash.exe"),
+    os.path.normcase(r"\windowsapps\bash.exe"),
+)
+
 
 def is_secret_env_key(key: str) -> bool:
     return bool(SECRET_KEY_PATTERN.search(key))
 
 
+def _is_wsl_bash(path: str) -> bool:
+    normalized = os.path.normcase(os.path.abspath(path))
+    return any(normalized.endswith(suffix) for suffix in _WSL_BASH_SUFFIXES)
+
+
+def windows_bash() -> str | None:
+    """Return a Windows-native bash (Git Bash), never WSL's system32 bash."""
+    candidates: list[str] = []
+    for key in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"):
+        root = os.environ.get(key)
+        if not root:
+            continue
+        if key == "LOCALAPPDATA":
+            candidates.append(os.path.join(root, "Programs", "Git", "bin", "bash.exe"))
+        else:
+            candidates.append(os.path.join(root, "Git", "bin", "bash.exe"))
+            candidates.append(os.path.join(root, "Git", "usr", "bin", "bash.exe"))
+
+    which = shutil.which("bash")
+    if which:
+        candidates.append(which)
+
+    seen: set[str] = set()
+    for path in candidates:
+        normalized = os.path.normcase(os.path.abspath(path))
+        if normalized in seen or not os.path.isfile(path):
+            continue
+        seen.add(normalized)
+        if _is_wsl_bash(path):
+            continue
+        return path
+    return None
+
+
 def shell_invocation(command: str) -> tuple[list[str] | str, bool]:
     if os.name == "nt":
-        bash = shutil.which("bash")
+        bash = windows_bash()
         if bash:
             return [bash, "-lc", command], False
     return command, True

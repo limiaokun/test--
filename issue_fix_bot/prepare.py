@@ -4,7 +4,7 @@ from pathlib import Path
 
 from issue_fix_bot.config import load_bot_config
 from issue_fix_bot.github_client import GitHubClient
-from issue_fix_bot.github_events import DEFAULT_TRIGGER, parse_issue_comment_event
+from issue_fix_bot.github_events import parse_issue_comment_event
 from issue_fix_bot.models import RunContext
 from issue_fix_bot.naming import branch_for_issue
 from issue_fix_bot.permissions import has_write_permission
@@ -36,7 +36,7 @@ def prepare_run(
     output_path: Path,
     github_output: Path | None,
     token: str,
-    trigger: str = DEFAULT_TRIGGER,
+    trigger: str | None = None,
     model_override: str | None = None,
 ) -> int:
     payload = json.loads(event_path.read_text(encoding="utf-8"))
@@ -54,9 +54,9 @@ def prepare_run(
     if not has_write_permission(permission):
         client.post_status(
             issue,
-            f"@{event.commenter} 只有具备仓库写权限的维护者可以触发自动修复。",
+            f"@{event.commenter} 只有具备仓库写权限的维护者可以触发机器人。",
         )
-        _write_outputs(github_output, {"should_run": "false"})
+        _write_outputs(github_output, {"should_run": "false", "mode": event.mode})
         print("commenter does not have write permission")
         return 0
 
@@ -64,19 +64,20 @@ def prepare_run(
         config = load_bot_config(repo_root / ".github" / "issue-fix-bot.yml")
     except Exception as exc:
         client.post_status(issue, f"机器人配置无效，已停止运行：`{exc}`")
-        _write_outputs(github_output, {"should_run": "false"})
+        _write_outputs(github_output, {"should_run": "false", "mode": event.mode})
         raise PrepareError(f"invalid bot config: {exc}") from exc
 
-    branch = branch_for_issue(event.issue_number)
-    existing_pr = client.get_open_pr_for_branch(repo, branch, event.base_branch)
-    if existing_pr is not None:
-        client.post_status(
-            issue,
-            f"Issue #{event.issue_number} 已有进行中的修复 PR：{existing_pr.html_url}",
-        )
-        _write_outputs(github_output, {"should_run": "false"})
-        print("an open pull request already exists for this issue")
-        return 0
+    if event.mode == "fix":
+        branch = branch_for_issue(event.issue_number)
+        existing_pr = client.get_open_pr_for_branch(repo, branch, event.base_branch)
+        if existing_pr is not None:
+            client.post_status(
+                issue,
+                f"Issue #{event.issue_number} 已有进行中的修复 PR：{existing_pr.html_url}",
+            )
+            _write_outputs(github_output, {"should_run": "false", "mode": event.mode})
+            print("an open pull request already exists for this issue")
+            return 0
 
     base_sha = client.get_base_sha(repo, event.base_branch)
     model_name = (
@@ -104,6 +105,7 @@ def prepare_run(
         triggered_by=event.commenter,
         trigger_comment_id=event.comment_id,
         model_name=model_name,
+        mode=event.mode,
         run_url=run_url,
         config=config,
     )
@@ -111,11 +113,19 @@ def prepare_run(
     output_path.write_text(context.model_dump_json(indent=2), encoding="utf-8")
 
     run_link = f"\n\n运行记录：{run_url}" if run_url else ""
-    client.post_status(
-        issue,
-        f"已受理 Issue #{event.issue_number}。Agent 将在只读作业中分析代码、实施修改并运行测试。"
-        f"请勿重复触发。{run_link}",
-    )
+    if event.mode == "explain":
+        accepted = (
+            f"已受理 Issue #{event.issue_number} 的只读分析请求。"
+            f"Agent 将阅读代码并在评论中回复结论，不会修改仓库或创建 PR。"
+            f"请勿重复触发。{run_link}"
+        )
+    else:
+        accepted = (
+            f"已受理 Issue #{event.issue_number}。"
+            "Agent 将在只读作业中分析代码、实施修改并运行测试。"
+            f"请勿重复触发。{run_link}"
+        )
+    client.post_status(issue, accepted)
     _write_outputs(
         github_output,
         {
@@ -123,7 +133,8 @@ def prepare_run(
             "base_sha": base_sha,
             "model_name": model_name,
             "issue_number": str(event.issue_number),
+            "mode": event.mode,
         },
     )
-    print(f"prepared issue #{event.issue_number} at {base_sha}")
+    print(f"prepared {event.mode} for issue #{event.issue_number} at {base_sha}")
     return 0

@@ -9,7 +9,7 @@ from dotenv import load_dotenv
 from issue_fix_bot import __version__
 from issue_fix_bot.github_client import GitHubClient
 from issue_fix_bot.models import AgentResult, RunContext, TestResult
-from issue_fix_bot.prepare import DEFAULT_TRIGGER, prepare_run
+from issue_fix_bot.prepare import prepare_run
 from issue_fix_bot.process import normalize_no_proxy_env
 from issue_fix_bot.publisher import publish_changes
 
@@ -55,12 +55,18 @@ def _agent(args: argparse.Namespace) -> int:
     return 0 if result.status == "success" else 1
 
 
-def _failure_message(result: AgentResult) -> str:
-    lines = [
-        "自动修复失败，未创建 PR。",
-        f"- Agent 状态：`{result.exit_status or 'unknown'}`",
-        f"- 测试状态：`{result.test.status}`",
-    ]
+def _failure_message(result: AgentResult, *, mode: str) -> str:
+    if mode == "explain":
+        lines = [
+            "只读分析失败，未发布结论。",
+            f"- Agent 状态：`{result.exit_status or 'unknown'}`",
+        ]
+    else:
+        lines = [
+            "自动修复失败，未创建 PR。",
+            f"- Agent 状态：`{result.exit_status or 'unknown'}`",
+            f"- 测试状态：`{result.test.status}`",
+        ]
     if result.error:
         lines.append(f"- 错误：{result.error}")
     if result.test.output:
@@ -77,22 +83,27 @@ def _failure_message(result: AgentResult) -> str:
     return "\n".join(lines)
 
 
+def _load_agent_result(artifact_dir: Path) -> AgentResult:
+    result_path = artifact_dir / "agent-result.json"
+    if result_path.exists():
+        return AgentResult.model_validate_json(result_path.read_text(encoding="utf-8"))
+    return AgentResult(
+        status="failed",
+        test=TestResult(status="not_run"),
+        error="agent job did not produce a result artifact",
+    )
+
+
 def _publish(args: argparse.Namespace) -> int:
     context = RunContext.model_validate_json(Path(args.context).read_text(encoding="utf-8"))
-    result_path = Path(args.artifact_dir) / "agent-result.json"
-    if result_path.exists():
-        result = AgentResult.model_validate_json(result_path.read_text(encoding="utf-8"))
-    else:
-        result = AgentResult(
-            status="failed",
-            test=TestResult(status="not_run"),
-            error="agent job did not produce a result artifact",
-        )
+    if context.mode != "fix":
+        raise RuntimeError(f"publish requires fix mode, got {context.mode}")
 
+    result = _load_agent_result(Path(args.artifact_dir))
     client = GitHubClient(_token())
     issue = client.get_issue(client.get_repo(context.repository), context.issue_number)
     if result.status != "success" or result.test.status == "failed":
-        client.post_status(issue, _failure_message(result))
+        client.post_status(issue, _failure_message(result, mode="fix"))
         return 0
 
     try:
@@ -120,6 +131,29 @@ def _publish(args: argparse.Namespace) -> int:
     return 0
 
 
+def _reply(args: argparse.Namespace) -> int:
+    context = RunContext.model_validate_json(Path(args.context).read_text(encoding="utf-8"))
+    if context.mode != "explain":
+        raise RuntimeError(f"reply requires explain mode, got {context.mode}")
+
+    result = _load_agent_result(Path(args.artifact_dir))
+    client = GitHubClient(_token())
+    issue = client.get_issue(client.get_repo(context.repository), context.issue_number)
+    if result.status != "success":
+        client.post_status(issue, _failure_message(result, mode="explain"))
+        return 0
+
+    analysis = result.submission.strip() or "（未生成分析内容）"
+    client.post_status(
+        issue,
+        "只读分析完成：\n\n"
+        f"{analysis}\n\n"
+        "---\n"
+        "此回复由 `issue-fix-bot` 的 `@bot explain` 生成，未修改仓库代码。",
+    )
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="issue-fix-bot")
     parser.add_argument("--version", action="version", version=__version__)
@@ -133,21 +167,30 @@ def build_parser() -> argparse.ArgumentParser:
     prepare_parser.add_argument("--repo-root", default=".")
     prepare_parser.add_argument("--output", default=".issue-fix-bot/run-context.json")
     prepare_parser.add_argument("--github-output", default=os.getenv("GITHUB_OUTPUT"))
-    prepare_parser.add_argument("--trigger", default=DEFAULT_TRIGGER)
+    prepare_parser.add_argument(
+        "--trigger",
+        default=None,
+        help="optional single trigger override; default auto-detects fix/explain",
+    )
     prepare_parser.add_argument("--model")
     prepare_parser.set_defaults(func=_prepare)
 
-    agent_parser = subparsers.add_parser("agent", help="run the coding agent and tests")
+    agent_parser = subparsers.add_parser("agent", help="run the coding or explain agent")
     agent_parser.add_argument("--context", required=True)
     agent_parser.add_argument("--repo-root", default=".")
     agent_parser.add_argument("--output-dir", required=True)
     agent_parser.set_defaults(func=_agent)
 
-    publish_parser = subparsers.add_parser("publish", help="publish a Draft PR")
+    publish_parser = subparsers.add_parser("publish", help="publish a Draft PR for fix mode")
     publish_parser.add_argument("--context", required=True)
     publish_parser.add_argument("--artifact-dir", required=True)
     publish_parser.add_argument("--repo-root", default=".")
     publish_parser.set_defaults(func=_publish)
+
+    reply_parser = subparsers.add_parser("reply", help="post an explain-mode analysis comment")
+    reply_parser.add_argument("--context", required=True)
+    reply_parser.add_argument("--artifact-dir", required=True)
+    reply_parser.set_defaults(func=_reply)
     return parser
 
 

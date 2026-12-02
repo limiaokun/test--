@@ -18,7 +18,12 @@ from issue_fix_bot.process import (
     sanitized_env,
     shell_invocation,
 )
-from issue_fix_bot.prompts import INSTANCE_TEMPLATE, SYSTEM_TEMPLATE, build_task
+from issue_fix_bot.prompts import (
+    EXPLAIN_SYSTEM_TEMPLATE,
+    INSTANCE_TEMPLATE,
+    SYSTEM_TEMPLATE,
+    build_task,
+)
 
 
 class SafeLocalEnvironment(LocalEnvironment):
@@ -44,7 +49,11 @@ class SafeLocalEnvironment(LocalEnvironment):
         )
         try:
             stdout, _ = process.communicate(timeout=timeout or self.config.timeout)
-            output = {"output": stdout, "returncode": process.returncode, "exception_info": ""}
+            output = {
+                "output": sanitize_text(stdout or ""),
+                "returncode": process.returncode,
+                "exception_info": "",
+            }
         except Exception as exc:
             try:
                 if os.name == "posix":
@@ -55,9 +64,9 @@ class SafeLocalEnvironment(LocalEnvironment):
                 pass
             stdout, _ = process.communicate()
             output = {
-                "output": stdout or "",
+                "output": sanitize_text(stdout or ""),
                 "returncode": -1,
-                "exception_info": f"Command failed: {exc}",
+                "exception_info": sanitize_text(f"Command failed: {exc}"),
             }
         self._check_finished(output)
         return output
@@ -100,11 +109,27 @@ def _run_tests(context: RunContext, repo_dir: Path) -> TestResult:
     )
 
 
+def _git_status_porcelain(repo_dir: Path) -> str:
+    completed = subprocess.run(
+        ["git", "status", "--porcelain"],
+        cwd=repo_dir,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        capture_output=True,
+        check=False,
+    )
+    if completed.returncode != 0:
+        raise RuntimeError(completed.stderr.strip() or "git status failed")
+    return completed.stdout.strip()
+
+
 def run_agent(context: RunContext, repo_dir: Path, output_dir: Path) -> AgentResult:
     output_dir.mkdir(parents=True, exist_ok=True)
     raw_log_path = output_dir / "agent-log.raw.json"
     log_path = output_dir / "agent-log.json"
     patch_path = output_dir / "changes.patch"
+    explain_mode = context.mode == "explain"
 
     model = LitellmModel(
         model_name=context.model_name,
@@ -118,7 +143,7 @@ def run_agent(context: RunContext, repo_dir: Path, output_dir: Path) -> AgentRes
     agent = DefaultAgent(
         model,
         environment,
-        system_template=SYSTEM_TEMPLATE,
+        system_template=EXPLAIN_SYSTEM_TEMPLATE if explain_mode else SYSTEM_TEMPLATE,
         instance_template=INSTANCE_TEMPLATE,
         step_limit=context.config.max_steps,
         cost_limit=context.config.cost_limit,
@@ -139,15 +164,31 @@ def run_agent(context: RunContext, repo_dir: Path, output_dir: Path) -> AgentRes
     if error is None and outcome.get("exit_status") != "Submitted":
         error = f"agent ended with status: {outcome.get('exit_status', 'unknown')}"
 
-    if error is None:
+    if error is None and explain_mode:
+        try:
+            dirty = _git_status_porcelain(repo_dir)
+        except Exception as exc:
+            error = f"{type(exc).__name__}: {exc}"
+        else:
+            if dirty:
+                error = "explain mode modified the working tree"
+            elif not str(outcome.get("submission", "")).strip():
+                error = "explain mode produced an empty analysis"
+
+    if error is None and not explain_mode:
         try:
             changed_files = generate_patch(repo_dir, patch_path, context.config)
         except Exception as exc:
             error = f"{type(exc).__name__}: {exc}"
 
-    test_result = _run_tests(context, repo_dir) if error is None else TestResult(status="not_run")
-    if error is None and test_result.status == "failed":
-        error = "configured test command failed"
+    if explain_mode:
+        test_result = TestResult(status="not_run")
+    else:
+        test_result = (
+            _run_tests(context, repo_dir) if error is None else TestResult(status="not_run")
+        )
+        if error is None and test_result.status == "failed":
+            error = "configured test command failed"
 
     result = AgentResult(
         status="failed" if error else "success",

@@ -1,4 +1,5 @@
 from github import Auth, Github
+from github.GithubException import GithubException
 from github.Issue import Issue
 from github.Repository import Repository
 
@@ -13,7 +14,12 @@ class GitHubClient:
         return self.github.get_repo(full_name)
 
     def get_permission(self, repo: Repository, username: str) -> str:
-        permission = repo.get_collaborator_permission(username)
+        try:
+            permission = repo.get_collaborator_permission(username)
+        except GithubException as exc:
+            if exc.status == 404:
+                return "none"
+            raise
         if isinstance(permission, str):
             return permission
         return str(permission.permission)

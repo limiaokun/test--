@@ -15,6 +15,7 @@ class IssueCommentEvent(BaseModel):
     commenter: str
     commenter_type: str
     base_branch: str
+    mode: Literal["fix", "explain"] = "fix"
 
 
 class RunContext(BaseModel):
@@ -28,6 +29,7 @@ class RunContext(BaseModel):
     triggered_by: str
     trigger_comment_id: int
     model_name: str
+    mode: Literal["fix", "explain"] = "fix"
     run_url: str | None = None
     config: BotConfig
 

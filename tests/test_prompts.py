@@ -36,3 +36,14 @@ def test_task_includes_path_policy_and_test_command() -> None:
     assert "- src/**" in task
     assert "- .github/workflows/**" in task
     assert "uv run pytest" in task
+
+
+def test_explain_task_is_read_only() -> None:
+    run = context()
+    run.mode = "explain"
+    task = build_task(run)
+    assert "Explain GitHub Issue #7" in task
+    assert "read-only analysis" in task
+    assert "Do not modify any files" in task
+    assert "Allowed paths:" not in task
+    assert "Test command:" not in task

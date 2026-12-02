@@ -2,7 +2,11 @@ import copy
 
 import pytest
 
-from issue_fix_bot.github_events import parse_issue_comment_event
+from issue_fix_bot.github_events import (
+    EXPLAIN_TRIGGER,
+    detect_bot_mode,
+    parse_issue_comment_event,
+)
 
 
 def event_payload() -> dict:
@@ -28,6 +32,26 @@ def test_parses_valid_trigger_case_insensitively() -> None:
     assert event.issue_number == 42
     assert event.commenter == "maintainer"
     assert event.base_branch == "main"
+    assert event.mode == "fix"
+
+
+def test_parses_explain_trigger() -> None:
+    payload = event_payload()
+    payload["comment"]["body"] = "Can you @bot explain this?"
+    event = parse_issue_comment_event(payload)
+    assert event is not None
+    assert event.mode == "explain"
+
+
+def test_prefers_fix_when_both_triggers_present() -> None:
+    assert detect_bot_mode("@bot explain and also @bot fix this") == "fix"
+
+
+def test_trigger_override_limits_detection() -> None:
+    payload = event_payload()
+    payload["comment"]["body"] = "@bot explain"
+    assert parse_issue_comment_event(payload, trigger=EXPLAIN_TRIGGER) is not None
+    assert parse_issue_comment_event(payload, trigger="@bot fix this") is None
 
 
 @pytest.mark.parametrize("action", ["edited", "deleted"])

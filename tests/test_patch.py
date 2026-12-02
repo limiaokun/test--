@@ -9,6 +9,8 @@ from issue_fix_bot.patch import (
     PathPolicyError,
     generate_patch,
     inspect_patch_paths,
+    redact_secrets,
+    validate_changed_paths,
 )
 
 
@@ -88,3 +90,42 @@ def test_rejects_empty_patch(tmp_path: Path) -> None:
     repo = init_repo(tmp_path)
     with pytest.raises(NoChangesError):
         generate_patch(repo, tmp_path / "changes.patch", BotConfig())
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        ".env",
+        ".env.local",
+        ".github/issue-fix-bot.yml",
+        ".github/workflows/ci.yml",
+    ],
+)
+def test_builtin_forbidden_paths_are_rejected(path: str) -> None:
+    with pytest.raises(PathPolicyError, match="forbidden path"):
+        validate_changed_paths([path], BotConfig())
+
+
+def test_custom_forbidden_path_is_rejected() -> None:
+    config = BotConfig(forbidden_paths=["secrets/**"])
+
+    with pytest.raises(PathPolicyError, match="forbidden path"):
+        validate_changed_paths(["secrets/api-key.txt"], config)
+
+
+@pytest.mark.parametrize("path", ["../outside.py", "/absolute.py", "src/../../outside.py"])
+def test_unsafe_paths_are_rejected(path: str) -> None:
+    with pytest.raises(PathPolicyError, match="unsafe repository path"):
+        validate_changed_paths([path], BotConfig())
+
+
+def test_redact_secrets_handles_nested_data(monkeypatch) -> None:
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "super-secret-value")
+    data = {"steps": [{"output": "super-secret-value"}], "token": "ghp_1234567890abcdefghij"}
+
+    redacted = redact_secrets(data)
+
+    assert redacted == {
+        "steps": [{"output": "[REDACTED]"}],
+        "token": "[REDACTED]",
+    }
