@@ -190,6 +190,33 @@ def test_run_agent_explain_mode_fails_when_tree_is_dirty(tmp_path: Path, monkeyp
     assert result.patch_file is None
 
 
+def test_recover_submission_from_reasoning_log(tmp_path: Path) -> None:
+    log_path = tmp_path / "agent-log.json"
+    review = "This is a sufficiently long review body for recovery."
+    log_path.write_text(
+        json.dumps(
+            {
+                "messages": [
+                    {"role": "assistant", "content": "", "reasoning_content": "short"},
+                    {
+                        "role": "assistant",
+                        "content": "",
+                        "reasoning_content": review,
+                    },
+                    {
+                        "role": "exit",
+                        "content": "",
+                        "extra": {"exit_status": "Submitted"},
+                    },
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    recovered = agent_runner._recover_submission_from_log(log_path)
+    assert "sufficiently long review body" in recovered
+
+
 def test_environment_sanitizes_command_output(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setenv("DEEPSEEK_API_KEY", "super-secret-value")
     python_exe = sys.executable.replace("\\", "/")

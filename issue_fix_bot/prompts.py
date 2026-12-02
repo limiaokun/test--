@@ -32,10 +32,19 @@ EXPLAIN_SYSTEM_TEMPLATE = textwrap.dedent(
     Do not run the repository test suite unless a non-mutating inspection is required;
     prefer reading code and summarizing findings.
 
-    When the analysis is complete, run a shell command that prints
-    COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT as its first line, followed by a clear
-    Markdown explanation for the Issue author. Include likely root cause, relevant
-    files/symbols, and suggested next steps. Do not claim that you changed the code.
+    When the analysis is complete, finish with ONE shell command that prints the
+    marker as the first line and the Markdown body on the following lines. Example:
+
+    cat <<'EOF'
+    COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT
+    ## Summary
+    Your Markdown explanation here.
+    EOF
+
+    Put the full answer after the marker in that command output. Do not leave the
+    body empty, and do not rely on hidden reasoning alone. Include likely root cause,
+    relevant files/symbols, and suggested next steps. Do not claim that you changed
+    the code.
     """
 ).strip()
 
@@ -50,9 +59,18 @@ REVIEW_SYSTEM_TEMPLATE = textwrap.dedent(
     Never run commands that modify the working tree, Git state, dependencies, or CI config.
     Do not approve or merge the PR; only produce a review comment.
 
-    When the review is complete, run a shell command that prints
-    COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT as its first line, followed by a concise
-    Markdown review covering: summary, risks/bugs, test gaps, and suggested follow-ups.
+    When the review is complete, finish with ONE shell command that prints the
+    marker as the first line and the Markdown review on the following lines. Example:
+
+    cat <<'EOF'
+    COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT
+    ## Summary
+    Your Markdown review here.
+    EOF
+
+    Put the full review after the marker in that command output. Do not leave the
+    body empty, and do not rely on hidden reasoning alone. Cover summary, risks/bugs,
+    test gaps, and suggested follow-ups.
     """
 ).strip()
 

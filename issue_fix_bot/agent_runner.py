@@ -57,6 +57,24 @@ def _run_tests(context: RunContext, repo_dir: Path) -> TestResult:
     )
 
 
+def _recover_submission_from_log(log_path: Path) -> str:
+    """Best-effort recovery when the model submits an empty body but reasoned out content."""
+    if not log_path.exists():
+        return ""
+    try:
+        data = json.loads(log_path.read_text(encoding="utf-8"))
+    except Exception:
+        return ""
+    messages = data.get("messages") or []
+    for message in reversed(messages):
+        if message.get("role") != "assistant":
+            continue
+        reasoning = str(message.get("reasoning_content") or "").strip()
+        if len(reasoning) >= 40:
+            return reasoning
+    return ""
+
+
 def _git_status_porcelain(repo_dir: Path) -> str:
     completed = subprocess.run(
         ["git", "status", "--porcelain"],
@@ -143,7 +161,11 @@ def run_agent(context: RunContext, repo_dir: Path, output_dir: Path) -> AgentRes
             if dirty:
                 error = f"{context.mode} mode modified the working tree"
             elif not str(outcome.get("submission", "")).strip():
-                error = f"{context.mode} mode produced an empty analysis"
+                recovered = _recover_submission_from_log(log_path)
+                if recovered:
+                    outcome["submission"] = recovered
+                else:
+                    error = f"{context.mode} mode produced an empty analysis"
 
     if error is None and not readonly_mode:
         try:
