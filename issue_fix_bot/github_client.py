@@ -83,9 +83,18 @@ class GitHubClient:
                 break
             chunks.append(header[:remaining])
             remaining -= len(chunks[-1])
-            log_text = self._download_job_log(repo, job.id)
+            try:
+                log_text = self._download_job_log(repo, job.id)
+            except Exception as exc:
+                log_text = ""
+                summary = self._failed_steps_summary(job)
+                note = f"_Log download failed (`{type(exc).__name__}: {exc}`)._\n{summary}\n"
+                chunks.append(note[:remaining])
+                remaining -= len(chunks[-1])
+                continue
             if not log_text:
-                note = "_No log content available._\n"
+                summary = self._failed_steps_summary(job)
+                note = f"_No log content available._\n{summary}\n"
                 chunks.append(note[:remaining])
                 remaining -= len(chunks[-1])
                 continue
@@ -95,6 +104,18 @@ class GitHubClient:
             if remaining <= 0:
                 break
         return "".join(chunks).strip()
+
+    def _failed_steps_summary(self, job: object) -> str:
+        lines = ["Failed steps:"]
+        for step in getattr(job, "steps", []) or []:
+            if (getattr(step, "conclusion", None) or "").lower() != "failure":
+                continue
+            name = getattr(step, "name", "unknown")
+            number = getattr(step, "number", "?")
+            lines.append(f"- #{number} {name}")
+        if len(lines) == 1:
+            lines.append("- (no step details)")
+        return "\n".join(lines)
 
     def _download_job_log(self, repo: Repository, job_id: int) -> str:
         owner, name = repo.full_name.split("/", 1)
@@ -109,8 +130,9 @@ class GitHubClient:
             },
             method="GET",
         )
+        opener = urllib.request.build_opener(_StripAuthOnRedirectHandler())
         try:
-            with urllib.request.urlopen(request, timeout=60) as response:
+            with opener.open(request, timeout=60) as response:
                 payload = response.read()
                 content_type = (response.headers.get("Content-Type") or "").lower()
         except urllib.error.HTTPError as exc:
@@ -127,3 +149,16 @@ class GitHubClient:
                         parts.append(handle.read().decode("utf-8", errors="replace"))
                 return "\n".join(parts)
         return payload.decode("utf-8", errors="replace")
+
+
+class _StripAuthOnRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """GitHub job logs redirect to signed blob URLs that reject Authorization headers."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ANN001
+        new_req = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new_req is None:
+            return None
+        for header in ("Authorization", "authorization"):
+            if new_req.has_header(header):
+                new_req.remove_header(header)
+        return new_req
