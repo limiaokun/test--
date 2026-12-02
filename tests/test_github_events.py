@@ -4,6 +4,7 @@ import pytest
 
 from issue_fix_bot.github_events import (
     EXPLAIN_TRIGGER,
+    REVIEW_TRIGGER,
     detect_bot_mode,
     parse_issue_comment_event,
 )
@@ -61,10 +62,33 @@ def test_ignores_non_created_comments(action: str) -> None:
     assert parse_issue_comment_event(payload) is None
 
 
-def test_ignores_pull_request_comments() -> None:
+def test_ignores_fix_and_explain_on_pull_request_comments() -> None:
     payload = event_payload()
     payload["issue"]["pull_request"] = {"url": "https://example.invalid/pr/1"}
     assert parse_issue_comment_event(payload) is None
+    payload["comment"]["body"] = "@bot explain"
+    assert parse_issue_comment_event(payload) is None
+
+
+def test_parses_review_trigger_on_pull_request() -> None:
+    payload = event_payload()
+    payload["issue"]["pull_request"] = {"url": "https://example.invalid/pr/1"}
+    payload["comment"]["body"] = "Please @bot review"
+    event = parse_issue_comment_event(payload)
+    assert event is not None
+    assert event.mode == "review"
+    assert event.issue_number == 42
+
+
+def test_ignores_review_trigger_on_issue() -> None:
+    payload = event_payload()
+    payload["comment"]["body"] = "@bot review"
+    assert parse_issue_comment_event(payload) is None
+    assert parse_issue_comment_event(payload, trigger=REVIEW_TRIGGER) is None
+
+
+def test_prefers_review_over_explain() -> None:
+    assert detect_bot_mode("@bot explain and @bot review") == "review"
 
 
 def test_ignores_bot_comments() -> None:

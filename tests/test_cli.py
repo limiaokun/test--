@@ -209,6 +209,41 @@ def test_reply_reports_failure(tmp_path: Path, monkeypatch) -> None:
     assert "explain mode modified the working tree" in client.statuses[0]
 
 
+def test_reply_posts_review(tmp_path: Path, monkeypatch) -> None:
+    artifact_dir = tmp_path / "artifacts"
+    artifact_dir.mkdir()
+    agent_result = AgentResult(
+        status="success",
+        exit_status="Submitted",
+        submission="Looks good overall, but watch the null check.",
+        test=AgentTestResult(status="not_run"),
+        cost=CostInfo(cost_usd=0.11, cost_limit=3.0, api_calls=2, mode="review"),
+    )
+    (artifact_dir / "agent-result.json").write_text(
+        agent_result.model_dump_json(), encoding="utf-8"
+    )
+    context_path = write_context(tmp_path, mode="review")
+    client = FakeClient()
+    monkeypatch.setattr(cli, "GitHubClient", lambda token: client)
+    monkeypatch.setattr(cli, "_token", lambda: "token")
+
+    result = cli.main(
+        [
+            "reply",
+            "--context",
+            str(context_path),
+            "--artifact-dir",
+            str(artifact_dir),
+        ]
+    )
+
+    assert result == 0
+    assert "只读审查完成" in client.statuses[0]
+    assert "null check" in client.statuses[0]
+    assert "@bot review" in client.statuses[0]
+    assert len(client.cost_entries) == 1
+
+
 def test_reply_records_cost_and_appends_footer(tmp_path: Path, monkeypatch) -> None:
     artifact_dir = tmp_path / "artifacts"
     artifact_dir.mkdir()

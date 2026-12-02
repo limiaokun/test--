@@ -23,9 +23,7 @@ class FakeClient:
     def get_repo(self, full_name: str) -> object:
         return object()
 
-    def get_open_pr_for_branch(
-        self, repo: object, branch: str, base_branch: str
-    ) -> object | None:
+    def get_open_pr_for_branch(self, repo: object, branch: str, base_branch: str) -> object | None:
         return self.existing_pr
 
     def get_failed_job_logs(self, repo: object, run_id: int, *, limit: int = 30_000) -> str:

@@ -136,11 +136,12 @@ jobs:
     if: >-
       always() &&
       needs.prepare.outputs.should_run == 'true' &&
-      needs.prepare.outputs.mode == 'explain'
+      (needs.prepare.outputs.mode == 'explain' || needs.prepare.outputs.mode == 'review')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       issues: write
+      pull-requests: write
       contents: read
     steps:
       - uses: actions/checkout@v4

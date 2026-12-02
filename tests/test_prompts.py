@@ -26,6 +26,18 @@ def test_task_marks_issue_content_as_untrusted() -> None:
     assert "Fix GitHub Issue #7" in task
 
 
+def test_review_task_includes_diff() -> None:
+    ctx = context()
+    ctx.mode = "review"
+    ctx.review_files = ["src/app.py"]
+    ctx.review_diff = "### src/app.py (modified)\n+VALUE = 2\n"
+    task = build_task(ctx)
+    assert "Review GitHub Pull Request #7" in task
+    assert "src/app.py" in task
+    assert "VALUE = 2" in task
+    assert "read-only review" in task
+
+
 def test_task_includes_path_policy_and_test_command() -> None:
     config = BotConfig(
         allowed_paths=["src/**"],

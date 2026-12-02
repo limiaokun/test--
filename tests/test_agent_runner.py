@@ -58,7 +58,7 @@ def make_context(repo: Path, python_exe: str) -> RunContext:
 def finish_command(python_exe: str, message: str = "fixed") -> str:
     escaped = message.replace("\\", "\\\\").replace("'", "\\'")
     return (
-        f"\"{python_exe}\" -c \"print('COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT'); "
+        f'"{python_exe}" -c "print(\'COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\'); '
         f"print('{escaped}')\""
     )
 
@@ -167,9 +167,7 @@ def test_run_agent_explain_mode_skips_patch_and_tests(tmp_path: Path, monkeypatc
     assert not (output_dir / "changes.patch").exists()
 
 
-def test_run_agent_explain_mode_fails_when_tree_is_dirty(
-    tmp_path: Path, monkeypatch
-) -> None:
+def test_run_agent_explain_mode_fails_when_tree_is_dirty(tmp_path: Path, monkeypatch) -> None:
     repo = init_repo(tmp_path)
     python_exe = sys.executable.replace("\\", "/")
     outputs = [
@@ -196,8 +194,7 @@ def test_environment_sanitizes_command_output(tmp_path: Path, monkeypatch) -> No
     monkeypatch.setenv("DEEPSEEK_API_KEY", "super-secret-value")
     python_exe = sys.executable.replace("\\", "/")
     command = (
-        f'"{python_exe}" -c "print(\'super-secret-value\'); '
-        "print('ghp_1234567890abcdefghij')\""
+        f"\"{python_exe}\" -c \"print('super-secret-value'); print('ghp_1234567890abcdefghij')\""
     )
     environment = SafeLocalEnvironment(cwd=str(tmp_path), timeout=10)
 

@@ -1,3 +1,4 @@
+import contextlib
 import json
 import subprocess
 from pathlib import Path
@@ -12,6 +13,7 @@ from issue_fix_bot.process import get_secret_values, run_process, sanitize_text
 from issue_fix_bot.prompts import (
     EXPLAIN_SYSTEM_TEMPLATE,
     INSTANCE_TEMPLATE,
+    REVIEW_SYSTEM_TEMPLATE,
     SYSTEM_TEMPLATE,
     build_task,
 )
@@ -75,7 +77,13 @@ def run_agent(context: RunContext, repo_dir: Path, output_dir: Path) -> AgentRes
     raw_log_path = output_dir / "agent-log.raw.json"
     log_path = output_dir / "agent-log.json"
     patch_path = output_dir / "changes.patch"
-    explain_mode = context.mode == "explain"
+    readonly_mode = context.mode in {"explain", "review"}
+    if context.mode == "review":
+        system_template = REVIEW_SYSTEM_TEMPLATE
+    elif context.mode == "explain":
+        system_template = EXPLAIN_SYSTEM_TEMPLATE
+    else:
+        system_template = SYSTEM_TEMPLATE
 
     model = LitellmModel(
         model_name=context.model_name,
@@ -86,7 +94,7 @@ def run_agent(context: RunContext, repo_dir: Path, output_dir: Path) -> AgentRes
     agent = DefaultAgent(
         model,
         environment,
-        system_template=EXPLAIN_SYSTEM_TEMPLATE if explain_mode else SYSTEM_TEMPLATE,
+        system_template=system_template,
         instance_template=INSTANCE_TEMPLATE,
         step_limit=context.config.max_steps,
         cost_limit=context.config.cost_limit,
@@ -101,10 +109,8 @@ def run_agent(context: RunContext, repo_dir: Path, output_dir: Path) -> AgentRes
     except Exception as exc:
         error = f"{type(exc).__name__}: {exc}"
     finally:
-        try:
+        with contextlib.suppress(Exception):
             environment.cleanup()
-        except Exception:
-            pass
         _save_sanitized_log(raw_log_path, log_path)
 
     cost_info = CostInfo(
@@ -128,24 +134,24 @@ def run_agent(context: RunContext, repo_dir: Path, output_dir: Path) -> AgentRes
         else:
             error = f"agent ended with status: {exit_status}"
 
-    if error is None and explain_mode:
+    if error is None and readonly_mode:
         try:
             dirty = _git_status_porcelain(repo_dir)
         except Exception as exc:
             error = f"{type(exc).__name__}: {exc}"
         else:
             if dirty:
-                error = "explain mode modified the working tree"
+                error = f"{context.mode} mode modified the working tree"
             elif not str(outcome.get("submission", "")).strip():
-                error = "explain mode produced an empty analysis"
+                error = f"{context.mode} mode produced an empty analysis"
 
-    if error is None and not explain_mode:
+    if error is None and not readonly_mode:
         try:
             changed_files = generate_patch(repo_dir, patch_path, context.config)
         except Exception as exc:
             error = f"{type(exc).__name__}: {exc}"
 
-    if explain_mode:
+    if readonly_mode:
         test_result = TestResult(status="not_run")
     else:
         test_result = (

@@ -89,7 +89,22 @@ def prepare_run(
             print("an open pull request already exists for this issue")
             return 0
 
-    base_sha = client.get_base_sha(repo, event.base_branch)
+    review_diff: str | None = None
+    review_files: list[str] = []
+    if event.mode == "review":
+        pull = client.get_pull(repo, event.issue_number)
+        review_diff, review_files, base_sha = client.get_pull_review_bundle(
+            pull,
+            max_chars=config.max_comment_chars,
+        )
+        if not review_files and not (review_diff or "").strip():
+            client.post_status(issue, f"PR #{event.issue_number} 没有可审查的改动，已跳过。")
+            _write_outputs(github_output, {"should_run": "false", "mode": event.mode})
+            print("pull request has no reviewable changes")
+            return 0
+    else:
+        base_sha = client.get_base_sha(repo, event.base_branch)
+
     model_name = (
         model_override
         or config.model
@@ -117,6 +132,8 @@ def prepare_run(
         model_name=model_name,
         mode=event.mode,
         run_url=run_url,
+        review_diff=_truncate(review_diff, config.max_comment_chars) if review_diff else None,
+        review_files=review_files,
         config=config,
     )
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -127,6 +144,12 @@ def prepare_run(
         accepted = (
             f"已受理 Issue #{event.issue_number} 的只读分析请求。"
             f"Agent 将阅读代码并在评论中回复结论，不会修改仓库或创建 PR。"
+            f"请勿重复触发。{run_link}"
+        )
+    elif event.mode == "review":
+        accepted = (
+            f"已受理 PR #{event.issue_number} 的只读审查请求。"
+            "Agent 将阅读 diff 与代码并在评论中回复审查意见，不会修改仓库。"
             f"请勿重复触发。{run_link}"
         )
     else:

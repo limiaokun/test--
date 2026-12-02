@@ -52,9 +52,7 @@ def test_is_wsl_bash_detects_system_launchers() -> None:
     assert not _is_wsl_bash(r"C:\Program Files\Git\bin\bash.exe")
 
 
-def test_windows_bash_skips_wsl_and_prefers_git_bash(
-    tmp_path: Path, monkeypatch
-) -> None:
+def test_windows_bash_skips_wsl_and_prefers_git_bash(tmp_path: Path, monkeypatch) -> None:
     git_bash = tmp_path / "Git" / "bin" / "bash.exe"
     git_bash.parent.mkdir(parents=True)
     git_bash.write_text("", encoding="utf-8")

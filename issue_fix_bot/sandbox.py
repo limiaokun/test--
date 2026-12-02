@@ -225,7 +225,9 @@ def _docker_env() -> dict[str, str]:
     return env
 
 
-def create_environment(config: BotConfig, repo_dir: Path) -> tuple[SandboxEnvironment, ResolvedSandbox]:
+def create_environment(
+    config: BotConfig, repo_dir: Path
+) -> tuple[SandboxEnvironment, ResolvedSandbox]:
     mode = resolve_sandbox_mode(config)
     timeout = min(120, config.timeout_seconds)
     if mode == "local":

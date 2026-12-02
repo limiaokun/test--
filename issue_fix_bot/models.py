@@ -16,7 +16,7 @@ class IssueCommentEvent(BaseModel):
     commenter: str
     commenter_type: str
     base_branch: str
-    mode: Literal["fix", "explain"] = "fix"
+    mode: Literal["fix", "explain", "review"] = "fix"
 
 
 class WorkflowRunEvent(BaseModel):
@@ -43,11 +43,13 @@ class RunContext(BaseModel):
     triggered_by: str
     trigger_comment_id: int
     model_name: str
-    mode: Literal["fix", "explain", "ci_fix"] = "fix"
+    mode: Literal["fix", "explain", "ci_fix", "review"] = "fix"
     branch_name: str | None = None
     run_url: str | None = None
     ci_run_id: int | None = None
     ci_run_url: str | None = None
+    review_diff: str | None = None
+    review_files: list[str] = []
     config: BotConfig
 
 

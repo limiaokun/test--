@@ -4,19 +4,31 @@ from issue_fix_bot.models import IssueCommentEvent, WorkflowRunEvent
 
 FIX_TRIGGER = "@bot fix this"
 EXPLAIN_TRIGGER = "@bot explain"
+REVIEW_TRIGGER = "@bot review"
 DEFAULT_TRIGGER = FIX_TRIGGER
 
-BotMode = Literal["fix", "explain"]
+BotMode = Literal["fix", "explain", "review"]
 
 
 def detect_bot_mode(comment_body: str) -> BotMode | None:
     body = comment_body.lower()
-    # Prefer fix when both triggers appear in the same comment.
+    # Prefer fix when multiple triggers appear in the same comment.
     if FIX_TRIGGER.lower() in body:
         return "fix"
+    if REVIEW_TRIGGER.lower() in body:
+        return "review"
     if EXPLAIN_TRIGGER.lower() in body:
         return "explain"
     return None
+
+
+def _mode_from_trigger(trigger: str) -> BotMode:
+    lowered = trigger.lower()
+    if lowered == REVIEW_TRIGGER.lower():
+        return "review"
+    if lowered == EXPLAIN_TRIGGER.lower():
+        return "explain"
+    return "fix"
 
 
 def parse_issue_comment_event(
@@ -26,8 +38,7 @@ def parse_issue_comment_event(
         return None
 
     issue = payload.get("issue") or {}
-    if issue.get("pull_request"):
-        return None
+    is_pull_request = bool(issue.get("pull_request"))
 
     comment = payload.get("comment") or {}
     commenter = comment.get("user") or {}
@@ -37,12 +48,18 @@ def parse_issue_comment_event(
     comment_body = comment.get("body") or ""
     if trigger is None:
         mode = detect_bot_mode(comment_body)
-        if mode is None:
-            return None
     else:
         if trigger.lower() not in comment_body.lower():
             return None
-        mode = "explain" if trigger.lower() == EXPLAIN_TRIGGER.lower() else "fix"
+        mode = _mode_from_trigger(trigger)
+    if mode is None:
+        return None
+
+    # Review only runs on PR comments; fix/explain only run on Issue comments.
+    if is_pull_request and mode != "review":
+        return None
+    if not is_pull_request and mode == "review":
+        return None
 
     repository = payload.get("repository") or {}
     return IssueCommentEvent(
@@ -69,9 +86,11 @@ def parse_workflow_run_event(payload: dict) -> WorkflowRunEvent | None:
         return None
 
     repository = payload.get("repository") or {}
-    actor = ((workflow_run.get("actor") or {}).get("login")) or (
-        (payload.get("sender") or {}).get("login")
-    ) or "unknown"
+    actor = (
+        ((workflow_run.get("actor") or {}).get("login"))
+        or ((payload.get("sender") or {}).get("login"))
+        or "unknown"
+    )
     head_sha = workflow_run.get("head_sha") or ""
     head_branch = workflow_run.get("head_branch") or ""
     if not head_sha or not head_branch:

@@ -56,6 +56,32 @@ class GitHubClient:
     def get_base_sha(self, repo: Repository, branch: str) -> str:
         return repo.get_branch(branch).commit.sha
 
+    def get_pull(self, repo: Repository, number: int):
+        return repo.get_pull(number)
+
+    def get_pull_review_bundle(self, pull, *, max_chars: int) -> tuple[str, list[str], str]:
+        """Return (diff_text, changed_files, head_sha) for review mode."""
+        files: list[str] = []
+        chunks: list[str] = []
+        remaining = max_chars
+        for file in pull.get_files():
+            path = file.filename or ""
+            if path:
+                files.append(path)
+            patch = file.patch or ""
+            header = f"### {path} ({file.status})\n"
+            piece = header + (patch if patch else "_binary or empty patch_\n")
+            if remaining <= 0:
+                chunks.append("\n...[diff truncated]\n")
+                break
+            if len(piece) > remaining:
+                chunks.append(piece[:remaining] + "\n...[truncated]\n")
+                remaining = 0
+                break
+            chunks.append(piece)
+            remaining -= len(piece)
+        return "".join(chunks), files, pull.head.sha
+
     def get_issue_comments(self, issue: Issue, limit: int = 50) -> list[str]:
         comments: list[str] = []
         for comment in issue.get_comments():

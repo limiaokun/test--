@@ -68,9 +68,9 @@ max_patch_bytes: 2000000
 1. 将本项目的 `issue_fix_bot/`、`pyproject.toml`、`uv.lock`、`README.md` 和 `.github/workflows/` 复制到目标仓库。
 2. 在仓库 Secrets 中添加 `DEEPSEEK_API_KEY`。
 3. 确认仓库允许运行 GitHub Actions。
-4. 维护者在 Issue 中评论 `@bot fix this` 或 `@bot explain`。
+4. 维护者在 Issue 中评论 `@bot fix this` 或 `@bot explain`；在 PR 中评论 `@bot review`。
 
-工作流按模式隔离权限：`fix` 走 `prepare → agent → publish`；`explain` 走 `prepare → agent → reply`；CI 失败走独立的 `CI Fix Bot`（`prepare-ci → agent → publish`）。发布作业使用 `GITHUB_TOKEN` 推送 `bot/issue-<编号>` 或 `bot/ci-<sha>` 分支并创建 Draft PR，不会自动合并。为避免循环，`bot/**` 分支上的 CI 失败不会再次触发自动修复。
+工作流按模式隔离权限：`fix` 走 `prepare → agent → publish`；`explain` / `review` 走 `prepare → agent → reply`；CI 失败走独立的 `CI Fix Bot`（`prepare-ci → agent → publish`）。发布作业使用 `GITHUB_TOKEN` 推送 `bot/issue-<编号>` 或 `bot/ci-<sha>` 分支并创建 Draft PR，不会自动合并。为避免循环，`bot/**` 分支上的 CI 失败不会再次触发自动修复。`@bot review` 只发表审查评论，不会批准或合并 PR。
 
 ## 手动运行 Agent
 

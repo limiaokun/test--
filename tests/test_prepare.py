@@ -38,9 +38,7 @@ class FakeClient:
     def post_status(self, issue: FakeIssue, message: str) -> None:
         self.statuses.append(message)
 
-    def get_open_pr_for_branch(
-        self, repo: object, branch: str, base_branch: str
-    ) -> object | None:
+    def get_open_pr_for_branch(self, repo: object, branch: str, base_branch: str) -> object | None:
         return self.existing_pr
 
     def get_base_sha(self, repo: object, branch: str) -> str:
@@ -52,6 +50,12 @@ class FakeClient:
 
     def list_cost_ledger_comments(self, repo: object, *, limit: int = 200) -> list[str]:
         return list(self.ledger_comments[:limit])
+
+    def get_pull(self, repo: object, number: int) -> object:
+        return SimpleNamespace(number=number)
+
+    def get_pull_review_bundle(self, pull: object, *, max_chars: int) -> tuple[str, list[str], str]:
+        return ("### src/app.py (modified)\n+VALUE = 2\n", ["src/app.py"], "def456")
 
 
 def write_event(tmp_path: Path, comment_body: str = "@bot fix this") -> Path:
@@ -165,6 +169,38 @@ def test_prepare_explain_skips_existing_pr_guard(tmp_path: Path, monkeypatch) ->
     context = json.loads(output_path.read_text(encoding="utf-8"))
     assert context["mode"] == "explain"
     assert "只读分析" in client.statuses[0]
+
+
+def test_prepare_review_writes_context(tmp_path: Path, monkeypatch) -> None:
+    client = FakeClient("write")
+    event_path = write_event(tmp_path, comment_body="@bot review")
+    payload = json.loads(event_path.read_text(encoding="utf-8"))
+    payload["issue"]["pull_request"] = {"url": "https://example.invalid/pr/42"}
+    event_path.write_text(json.dumps(payload), encoding="utf-8")
+    output_path = tmp_path / "context.json"
+    github_output = tmp_path / "github-output"
+    monkeypatch.setattr(prepare, "GitHubClient", lambda token: client)
+
+    result = prepare.prepare_run(
+        event_path=event_path,
+        repo_root=tmp_path,
+        output_path=output_path,
+        github_output=github_output,
+        token="token",
+        model_override="test/model",
+    )
+
+    assert result == 0
+    assert output_path.exists()
+    output_text = github_output.read_text(encoding="utf-8")
+    assert "should_run=true" in output_text
+    assert "mode=review" in output_text
+    assert "base_sha=def456" in output_text
+    context = json.loads(output_path.read_text(encoding="utf-8"))
+    assert context["mode"] == "review"
+    assert context["review_files"] == ["src/app.py"]
+    assert "VALUE = 2" in context["review_diff"]
+    assert "只读审查" in client.statuses[0]
 
 
 def test_prepare_stops_when_daily_cost_quota_exceeded(tmp_path: Path, monkeypatch) -> None:

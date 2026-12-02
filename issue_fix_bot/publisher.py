@@ -57,9 +57,7 @@ def _pull_request_body(context: RunContext, result: AgentResult) -> str:
     if context.ci_run_url:
         related += f"\nCI run: {context.ci_run_url}"
     cost_lines = format_cost_lines(result.cost)
-    cost_section = (
-        f"## Cost\n\n" + "\n".join(cost_lines) + "\n\n" if cost_lines else ""
-    )
+    cost_section = "## Cost\n\n" + "\n".join(cost_lines) + "\n\n" if cost_lines else ""
     return (
         f"## Summary\n\n{summary}\n\n"
         f"{related}\n\n"

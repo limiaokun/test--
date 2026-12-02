@@ -87,10 +87,7 @@ def prepare_ci_run(
         daily = summarize_daily_cost(ledger_texts, daily_limit=config.daily_cost_limit)
         if daily.total_usd >= config.daily_cost_limit:
             _write_outputs(github_output, {"should_run": "false", "mode": "ci_fix"})
-            print(
-                "daily cost quota exceeded: "
-                f"{daily.total_usd:.4f}/{config.daily_cost_limit:.4f}"
-            )
+            print(f"daily cost quota exceeded: {daily.total_usd:.4f}/{config.daily_cost_limit:.4f}")
             return 0
 
     failed_logs = client.get_failed_job_logs(

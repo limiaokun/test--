@@ -79,6 +79,11 @@ def _failure_message(result: AgentResult, *, mode: str) -> str:
             "只读分析失败，未发布结论。",
             f"- Agent 状态：`{result.exit_status or 'unknown'}`",
         ]
+    elif mode == "review":
+        lines = [
+            "只读审查失败，未发布审查意见。",
+            f"- Agent 状态：`{result.exit_status or 'unknown'}`",
+        ]
     else:
         lines = [
             "自动修复失败，未创建 PR。",
@@ -188,17 +193,15 @@ def _publish(args: argparse.Namespace) -> int:
         message = f"检测到已有 PR，跳过重复发布：{published.pull_request_url}"
     else:
         prefix = "CI 自动修复已完成" if context.mode == "ci_fix" else "修复已完成"
-        message = (
-            f"{prefix}并创建 Draft PR：{published.pull_request_url}\n\n请人工审查后再合并。"
-        )
+        message = f"{prefix}并创建 Draft PR：{published.pull_request_url}\n\n请人工审查后再合并。"
     client.post_status(issue, _append_cost_footer(message, result, daily))
     return 0
 
 
 def _reply(args: argparse.Namespace) -> int:
     context = RunContext.model_validate_json(Path(args.context).read_text(encoding="utf-8"))
-    if context.mode != "explain":
-        raise RuntimeError(f"reply requires explain mode, got {context.mode}")
+    if context.mode not in {"explain", "review"}:
+        raise RuntimeError(f"reply requires explain or review mode, got {context.mode}")
 
     result = _load_agent_result(Path(args.artifact_dir))
     client = GitHubClient(_token())
@@ -209,17 +212,25 @@ def _reply(args: argparse.Namespace) -> int:
     if result.status != "success":
         client.post_status(
             issue,
-            _append_cost_footer(_failure_message(result, mode="explain"), result, daily),
+            _append_cost_footer(_failure_message(result, mode=context.mode), result, daily),
         )
         return 0
 
     analysis = result.submission.strip() or "（未生成分析内容）"
-    message = (
-        "只读分析完成：\n\n"
-        f"{analysis}\n\n"
-        "---\n"
-        "此回复由 `issue-fix-bot` 的 `@bot explain` 生成，未修改仓库代码。"
-    )
+    if context.mode == "review":
+        message = (
+            "只读审查完成：\n\n"
+            f"{analysis}\n\n"
+            "---\n"
+            "此回复由 `issue-fix-bot` 的 `@bot review` 生成，未修改仓库代码，也未批准/合并 PR。"
+        )
+    else:
+        message = (
+            "只读分析完成：\n\n"
+            f"{analysis}\n\n"
+            "---\n"
+            "此回复由 `issue-fix-bot` 的 `@bot explain` 生成，未修改仓库代码。"
+        )
     client.post_status(issue, _append_cost_footer(message, result, daily))
     return 0
 
