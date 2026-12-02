@@ -13,6 +13,8 @@ def test_missing_config_uses_defaults(tmp_path: Path) -> None:
     assert config.max_steps == 30
     assert config.cost_limit == 3.0
     assert config.daily_cost_limit == 10.0
+    assert config.sandbox == "auto"
+    assert config.sandbox_image == "issue-fix-bot-sandbox:ci"
 
 
 def test_allows_disabling_daily_cost_limit(tmp_path: Path) -> None:

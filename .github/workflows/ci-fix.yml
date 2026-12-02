@@ -71,6 +71,8 @@ jobs:
         with:
           python-version: "3.12"
       - run: uv sync --frozen --dev
+      - name: Build agent sandbox image
+        run: docker build -t issue-fix-bot-sandbox:ci .
       - uses: actions/download-artifact@v4
         with:
           name: ci-fix-context

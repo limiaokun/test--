@@ -53,10 +53,15 @@ max_steps: 30
 timeout_seconds: 1800
 cost_limit: 3.0
 daily_cost_limit: 10.0
+sandbox: auto
+sandbox_image: issue-fix-bot-sandbox:ci
+sandbox_network: bridge
 max_patch_bytes: 2000000
 ```
 
 `cost_limit` 限制单次 Agent 运行成本；`daily_cost_limit` 限制近 24 小时累计成本（设为 `null` 可关闭）。每次运行结束后会把成本写入仓库内的 `[issue-fix-bot] cost ledger` Issue，并在 Issue 评论 / Draft PR 中展示本次费用。
+
+`sandbox` 控制 Agent shell 隔离：`auto` 在 Linux + Docker 可用时使用容器，否则回退本地；`local` 强制本机；`docker` 强制容器（需预先构建 `sandbox_image`）。容器内只挂载仓库目录，不转发密钥环境变量，并拦截 `sudo` / `docker` / 管道执行远程脚本等危险命令。
 
 ## GitHub Actions
 
@@ -81,6 +86,7 @@ uv run issue-fix-bot agent \
 - `changes.patch`：可审查补丁
 - `agent-result.json`：Agent、测试和改动文件摘要
 - `cost-report.json`：本次成本与配额摘要
+- `sandbox-report.json`：实际使用的沙箱模式
 - `agent-log.json`：脱敏后的 Agent 轨迹
 
 补丁生成时会自动排除 `__pycache__`、`.pytest_cache`、`.ruff_cache`、构建产物和本地运行目录，避免测试产生的文件进入 PR。
@@ -94,7 +100,7 @@ uv run issue-fix-bot agent \
 - 无权限用户（包括 GitHub 返回 404 的仓库外用户）会收到拒绝评论，不会启动 Agent。
 - 补丁在发布作业中会再次校验路径策略。
 - 测试失败时不会创建 PR，并在 Issue 中说明失败原因和脱敏后的测试输出。
-- 本地 `LocalEnvironment` 不是严格沙箱。只应在一次性目录、容器或临时 CI runner 中运行，不要指向不可信的自托管 runner。
+- Agent 默认优先在 Docker 沙箱中执行命令；本地模式仍不是严格沙箱。只应在一次性目录、容器或临时 CI runner 中运行，不要指向不可信的自托管 runner。
 
 ## 不做
 

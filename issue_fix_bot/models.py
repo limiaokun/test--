@@ -66,6 +66,7 @@ class AgentResult(BaseModel):
     patch_file: str | None = None
     test: TestResult
     cost: CostInfo | None = None
+    sandbox: Literal["local", "docker"] = "local"
     error: str | None = None
 
 

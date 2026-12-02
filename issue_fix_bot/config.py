@@ -1,4 +1,5 @@
 from pathlib import Path
+from typing import Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -28,6 +29,9 @@ class BotConfig(BaseModel):
     timeout_seconds: int = Field(default=1800, ge=60, le=7200)
     cost_limit: float = Field(default=3.0, gt=0, le=100)
     daily_cost_limit: float | None = Field(default=10.0, ge=0.1, le=1000)
+    sandbox: Literal["auto", "local", "docker"] = "auto"
+    sandbox_image: str = "issue-fix-bot-sandbox:ci"
+    sandbox_network: Literal["bridge", "none"] = "bridge"
     max_patch_bytes: int = Field(default=2_000_000, ge=1024, le=20_000_000)
     max_comment_chars: int = Field(default=20_000, ge=1000, le=60_000)
     ci_fix_enabled: bool = True
@@ -49,6 +53,14 @@ class BotConfig(BaseModel):
         cleaned = value.strip()
         if not cleaned:
             raise ValueError("ci_fix_workflow_name must not be blank")
+        return cleaned
+
+    @field_validator("sandbox_image")
+    @classmethod
+    def sandbox_image_must_not_be_blank(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("sandbox_image must not be blank")
         return cleaned
 
     @field_validator("allowed_paths")

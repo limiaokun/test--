@@ -1,76 +1,21 @@
 import json
-import os
-import signal
 import subprocess
 from pathlib import Path
 
 from minisweagent.agents.default import DefaultAgent
-from minisweagent.environments.local import LocalEnvironment
 from minisweagent.models.litellm_model import LitellmModel
 
 from issue_fix_bot.cost import CostInfo
 from issue_fix_bot.models import AgentResult, RunContext, TestResult
 from issue_fix_bot.patch import generate_patch, redact_secrets
-from issue_fix_bot.process import (
-    get_secret_values,
-    is_secret_env_key,
-    run_process,
-    sanitize_text,
-    sanitized_env,
-    shell_invocation,
-)
+from issue_fix_bot.process import get_secret_values, run_process, sanitize_text
 from issue_fix_bot.prompts import (
     EXPLAIN_SYSTEM_TEMPLATE,
     INSTANCE_TEMPLATE,
     SYSTEM_TEMPLATE,
     build_task,
 )
-
-
-class SafeLocalEnvironment(LocalEnvironment):
-    def get_template_vars(self, **kwargs) -> dict:
-        values = super().get_template_vars(**kwargs)
-        return {key: value for key, value in values.items() if not is_secret_env_key(key)}
-
-    def execute(self, action: dict, cwd: str = "", *, timeout: int | None = None) -> dict:
-        command = action.get("command", "")
-        run_cwd = cwd or self.config.cwd or os.getcwd()
-        args, shell = shell_invocation(command)
-        process = subprocess.Popen(
-            args,
-            shell=shell,
-            text=True,
-            cwd=run_cwd,
-            env=sanitized_env(self.config.env),
-            encoding="utf-8",
-            errors="replace",
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            start_new_session=os.name == "posix",
-        )
-        try:
-            stdout, _ = process.communicate(timeout=timeout or self.config.timeout)
-            output = {
-                "output": sanitize_text(stdout or ""),
-                "returncode": process.returncode,
-                "exception_info": "",
-            }
-        except Exception as exc:
-            try:
-                if os.name == "posix":
-                    os.killpg(process.pid, signal.SIGKILL)
-                else:
-                    process.kill()
-            except ProcessLookupError:
-                pass
-            stdout, _ = process.communicate()
-            output = {
-                "output": sanitize_text(stdout or ""),
-                "returncode": -1,
-                "exception_info": sanitize_text(f"Command failed: {exc}"),
-            }
-        self._check_finished(output)
-        return output
+from issue_fix_bot.sandbox import create_environment
 
 
 def _save_sanitized_log(raw_path: Path, output_path: Path) -> None:
@@ -137,10 +82,7 @@ def run_agent(context: RunContext, repo_dir: Path, output_dir: Path) -> AgentRes
         model_kwargs={"drop_params": True},
         cost_tracking="ignore_errors",
     )
-    environment = SafeLocalEnvironment(
-        cwd=str(repo_dir),
-        timeout=min(120, context.config.timeout_seconds),
-    )
+    environment, sandbox_mode = create_environment(context.config, repo_dir)
     agent = DefaultAgent(
         model,
         environment,
@@ -159,6 +101,10 @@ def run_agent(context: RunContext, repo_dir: Path, output_dir: Path) -> AgentRes
     except Exception as exc:
         error = f"{type(exc).__name__}: {exc}"
     finally:
+        try:
+            environment.cleanup()
+        except Exception:
+            pass
         _save_sanitized_log(raw_log_path, log_path)
 
     cost_info = CostInfo(
@@ -216,6 +162,7 @@ def run_agent(context: RunContext, repo_dir: Path, output_dir: Path) -> AgentRes
         patch_file=patch_path.name if patch_path.exists() else None,
         test=test_result,
         cost=cost_info,
+        sandbox=sandbox_mode,
         error=sanitize_text(error) if error else None,
     )
     (output_dir / "agent-result.json").write_text(
@@ -223,5 +170,17 @@ def run_agent(context: RunContext, repo_dir: Path, output_dir: Path) -> AgentRes
     )
     (output_dir / "cost-report.json").write_text(
         cost_info.model_dump_json(indent=2), encoding="utf-8"
+    )
+    (output_dir / "sandbox-report.json").write_text(
+        json.dumps(
+            {
+                "mode": sandbox_mode,
+                "requested": context.config.sandbox,
+                "image": context.config.sandbox_image if sandbox_mode == "docker" else None,
+                "network": context.config.sandbox_network if sandbox_mode == "docker" else None,
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
     )
     return result

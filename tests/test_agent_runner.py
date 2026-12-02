@@ -8,6 +8,7 @@ from minisweagent.models.test_models import DeterministicModel, make_output
 from issue_fix_bot import agent_runner
 from issue_fix_bot.config import BotConfig
 from issue_fix_bot.models import RunContext
+from issue_fix_bot.sandbox import SafeLocalEnvironment
 
 
 def git(repo: Path, *args: str) -> None:
@@ -49,6 +50,7 @@ def make_context(repo: Path, python_exe: str) -> RunContext:
             max_steps=3,
             timeout_seconds=120,
             cost_limit=3.0,
+            sandbox="local",
         ),
     )
 
@@ -197,7 +199,7 @@ def test_environment_sanitizes_command_output(tmp_path: Path, monkeypatch) -> No
         f'"{python_exe}" -c "print(\'super-secret-value\'); '
         "print('ghp_1234567890abcdefghij')\""
     )
-    environment = agent_runner.SafeLocalEnvironment(cwd=str(tmp_path), timeout=10)
+    environment = SafeLocalEnvironment(cwd=str(tmp_path), timeout=10)
 
     result = environment.execute({"command": command})
 
