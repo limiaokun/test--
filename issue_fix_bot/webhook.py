@@ -30,9 +30,7 @@ class WebhookDecision:
 def load_webhook_secret(env: dict[str, str] | None = None) -> str | None:
     source = os.environ if env is None else env
     secret = (
-        source.get("ISSUE_FIX_BOT_WEBHOOK_SECRET")
-        or source.get("GITHUB_WEBHOOK_SECRET")
-        or ""
+        source.get("ISSUE_FIX_BOT_WEBHOOK_SECRET") or source.get("GITHUB_WEBHOOK_SECRET") or ""
     ).strip()
     return secret or None
 

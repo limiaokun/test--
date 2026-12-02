@@ -244,9 +244,7 @@ def _webhook_verify(args: argparse.Namespace) -> int:
 
     secret = args.secret or load_webhook_secret()
     if not secret:
-        raise RuntimeError(
-            "webhook secret required via --secret or ISSUE_FIX_BOT_WEBHOOK_SECRET"
-        )
+        raise RuntimeError("webhook secret required via --secret or ISSUE_FIX_BOT_WEBHOOK_SECRET")
     body = Path(args.body).read_bytes() if args.body else sys.stdin.buffer.read()
     signature = args.signature
     if args.signature_file:
@@ -267,9 +265,7 @@ def _webhook_handle(args: argparse.Namespace) -> int:
 
     secret = args.secret or load_webhook_secret()
     if not secret:
-        raise RuntimeError(
-            "webhook secret required via --secret or ISSUE_FIX_BOT_WEBHOOK_SECRET"
-        )
+        raise RuntimeError("webhook secret required via --secret or ISSUE_FIX_BOT_WEBHOOK_SECRET")
     body = Path(args.body).read_bytes()
     headers = {
         "X-Hub-Signature-256": args.signature,
@@ -311,9 +307,7 @@ def _webhook_serve(args: argparse.Namespace) -> int:
 
     secret = args.secret or load_webhook_secret()
     if not secret:
-        raise RuntimeError(
-            "webhook secret required via --secret or ISSUE_FIX_BOT_WEBHOOK_SECRET"
-        )
+        raise RuntimeError("webhook secret required via --secret or ISSUE_FIX_BOT_WEBHOOK_SECRET")
 
     def on_decision(decision) -> None:
         print(
