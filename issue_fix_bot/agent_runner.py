@@ -8,6 +8,7 @@ from minisweagent.agents.default import DefaultAgent
 from minisweagent.environments.local import LocalEnvironment
 from minisweagent.models.litellm_model import LitellmModel
 
+from issue_fix_bot.cost import CostInfo
 from issue_fix_bot.models import AgentResult, RunContext, TestResult
 from issue_fix_bot.patch import generate_patch, redact_secrets
 from issue_fix_bot.process import (
@@ -160,9 +161,26 @@ def run_agent(context: RunContext, repo_dir: Path, output_dir: Path) -> AgentRes
     finally:
         _save_sanitized_log(raw_log_path, log_path)
 
+    cost_info = CostInfo(
+        cost_usd=float(getattr(agent, "cost", 0.0) or 0.0),
+        cost_limit=context.config.cost_limit,
+        daily_cost_limit=context.config.daily_cost_limit,
+        api_calls=int(getattr(agent, "n_calls", 0) or 0),
+        model_name=context.model_name,
+        mode=context.mode,
+    )
+
     changed_files: list[str] = []
     if error is None and outcome.get("exit_status") != "Submitted":
-        error = f"agent ended with status: {outcome.get('exit_status', 'unknown')}"
+        exit_status = str(outcome.get("exit_status", "unknown"))
+        if exit_status == "LimitsExceeded":
+            error = (
+                f"agent exceeded limits "
+                f"(cost={cost_info.cost_usd:.4f}/{context.config.cost_limit}, "
+                f"steps={cost_info.api_calls}/{context.config.max_steps})"
+            )
+        else:
+            error = f"agent ended with status: {exit_status}"
 
     if error is None and explain_mode:
         try:
@@ -197,9 +215,13 @@ def run_agent(context: RunContext, repo_dir: Path, output_dir: Path) -> AgentRes
         changed_files=changed_files,
         patch_file=patch_path.name if patch_path.exists() else None,
         test=test_result,
+        cost=cost_info,
         error=sanitize_text(error) if error else None,
     )
     (output_dir / "agent-result.json").write_text(
         result.model_dump_json(indent=2), encoding="utf-8"
+    )
+    (output_dir / "cost-report.json").write_text(
+        cost_info.model_dump_json(indent=2), encoding="utf-8"
     )
     return result

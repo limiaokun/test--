@@ -3,6 +3,7 @@ from pathlib import Path
 
 from issue_fix_bot import cli
 from issue_fix_bot.config import BotConfig
+from issue_fix_bot.cost import CostInfo
 from issue_fix_bot.models import AgentResult, RunContext
 from issue_fix_bot.models import TestResult as AgentTestResult
 
@@ -15,6 +16,8 @@ class FakeClient:
     def __init__(self) -> None:
         self.issue = FakeIssue()
         self.statuses: list[str] = []
+        self.cost_entries: list[object] = []
+        self.ledger_comments: list[str] = []
 
     def get_repo(self, full_name: str) -> object:
         return object()
@@ -24,6 +27,12 @@ class FakeClient:
 
     def post_status(self, issue: FakeIssue, message: str) -> None:
         self.statuses.append(message)
+
+    def list_cost_ledger_comments(self, repo: object, *, limit: int = 200) -> list[str]:
+        return list(self.ledger_comments[:limit])
+
+    def record_cost_entry(self, repo: object, entry: object) -> None:
+        self.cost_entries.append(entry)
 
 
 def write_context(tmp_path: Path, *, mode: str = "fix") -> Path:
@@ -198,3 +207,29 @@ def test_reply_reports_failure(tmp_path: Path, monkeypatch) -> None:
     assert result == 0
     assert "只读分析失败" in client.statuses[0]
     assert "explain mode modified the working tree" in client.statuses[0]
+
+
+def test_reply_records_cost_and_appends_footer(tmp_path: Path, monkeypatch) -> None:
+    artifact_dir = tmp_path / "artifacts"
+    artifact_dir.mkdir()
+    agent_result = AgentResult(
+        status="success",
+        exit_status="Submitted",
+        submission="Looks like a race in the cache layer.",
+        test=AgentTestResult(status="not_run"),
+        cost=CostInfo(cost_usd=0.42, cost_limit=3.0, api_calls=3, mode="explain"),
+    )
+    (artifact_dir / "agent-result.json").write_text(
+        agent_result.model_dump_json(), encoding="utf-8"
+    )
+    client = FakeClient()
+
+    result = run_reply(tmp_path, monkeypatch, client)
+
+    assert result == 0
+    assert len(client.cost_entries) == 1
+    assert client.cost_entries[0].cost_usd == 0.42
+    assert client.cost_entries[0].mode == "explain"
+    assert "## Cost" in client.statuses[0]
+    assert "$0.4200" in client.statuses[0]
+    assert "今日累计" in client.statuses[0]

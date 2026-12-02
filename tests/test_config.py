@@ -11,6 +11,15 @@ def test_missing_config_uses_defaults(tmp_path: Path) -> None:
     assert config.allowed_paths == ["**"]
     assert ".github/workflows/**" in config.forbidden_paths
     assert config.max_steps == 30
+    assert config.cost_limit == 3.0
+    assert config.daily_cost_limit == 10.0
+
+
+def test_allows_disabling_daily_cost_limit(tmp_path: Path) -> None:
+    path = tmp_path / "bot.yml"
+    path.write_text("daily_cost_limit: null\n", encoding="utf-8")
+    config = load_bot_config(path)
+    assert config.daily_cost_limit is None
 
 
 def test_loads_yaml_config(tmp_path: Path) -> None:

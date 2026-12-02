@@ -52,8 +52,11 @@ forbidden_paths:
 max_steps: 30
 timeout_seconds: 1800
 cost_limit: 3.0
+daily_cost_limit: 10.0
 max_patch_bytes: 2000000
 ```
+
+`cost_limit` 限制单次 Agent 运行成本；`daily_cost_limit` 限制近 24 小时累计成本（设为 `null` 可关闭）。每次运行结束后会把成本写入仓库内的 `[issue-fix-bot] cost ledger` Issue，并在 Issue 评论 / Draft PR 中展示本次费用。
 
 ## GitHub Actions
 
@@ -77,6 +80,7 @@ uv run issue-fix-bot agent \
 
 - `changes.patch`：可审查补丁
 - `agent-result.json`：Agent、测试和改动文件摘要
+- `cost-report.json`：本次成本与配额摘要
 - `agent-log.json`：脱敏后的 Agent 轨迹
 
 补丁生成时会自动排除 `__pycache__`、`.pytest_cache`、`.ruff_cache`、构建产物和本地运行目录，避免测试产生的文件进入 PR。

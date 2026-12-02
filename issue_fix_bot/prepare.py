@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 
 from issue_fix_bot.config import load_bot_config
+from issue_fix_bot.cost import quota_exceeded_message, summarize_daily_cost
 from issue_fix_bot.github_client import GitHubClient
 from issue_fix_bot.github_events import parse_issue_comment_event
 from issue_fix_bot.models import RunContext
@@ -66,6 +67,15 @@ def prepare_run(
         client.post_status(issue, f"机器人配置无效，已停止运行：`{exc}`")
         _write_outputs(github_output, {"should_run": "false", "mode": event.mode})
         raise PrepareError(f"invalid bot config: {exc}") from exc
+
+    if config.daily_cost_limit is not None:
+        ledger_texts = client.list_cost_ledger_comments(repo)
+        daily = summarize_daily_cost(ledger_texts, daily_limit=config.daily_cost_limit)
+        if daily.total_usd >= config.daily_cost_limit:
+            client.post_status(issue, quota_exceeded_message(daily))
+            _write_outputs(github_output, {"should_run": "false", "mode": event.mode})
+            print("daily cost quota exceeded")
+            return 0
 
     if event.mode == "fix":
         branch = branch_for_issue(event.issue_number)

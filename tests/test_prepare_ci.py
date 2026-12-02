@@ -46,6 +46,9 @@ class FakeClient:
     def post_status(self, issue: FakeIssue, message: str) -> None:
         self.statuses.append(message)
 
+    def list_cost_ledger_comments(self, repo: object, *, limit: int = 200) -> list[str]:
+        return []
+
 
 def write_event(tmp_path: Path, *, branch: str = "main", conclusion: str = "failure") -> Path:
     path = tmp_path / "event.json"

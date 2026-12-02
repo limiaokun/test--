@@ -3,6 +3,7 @@ from typing import Literal
 from pydantic import BaseModel
 
 from issue_fix_bot.config import BotConfig
+from issue_fix_bot.cost import CostInfo
 
 
 class IssueCommentEvent(BaseModel):
@@ -64,6 +65,7 @@ class AgentResult(BaseModel):
     changed_files: list[str] = []
     patch_file: str | None = None
     test: TestResult
+    cost: CostInfo | None = None
     error: str | None = None
 
 

@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 
 from issue_fix_bot.config import load_bot_config
+from issue_fix_bot.cost import summarize_daily_cost
 from issue_fix_bot.github_client import BOT_COMMENT_MARKER, GitHubClient
 from issue_fix_bot.github_events import parse_workflow_run_event
 from issue_fix_bot.models import RunContext
@@ -80,6 +81,17 @@ def prepare_ci_run(
         _write_outputs(github_output, {"should_run": "false", "mode": "ci_fix"})
         print(f"open CI fix PR already exists: {existing_pr.html_url}")
         return 0
+
+    if config.daily_cost_limit is not None:
+        ledger_texts = client.list_cost_ledger_comments(repo)
+        daily = summarize_daily_cost(ledger_texts, daily_limit=config.daily_cost_limit)
+        if daily.total_usd >= config.daily_cost_limit:
+            _write_outputs(github_output, {"should_run": "false", "mode": "ci_fix"})
+            print(
+                "daily cost quota exceeded: "
+                f"{daily.total_usd:.4f}/{config.daily_cost_limit:.4f}"
+            )
+            return 0
 
     failed_logs = client.get_failed_job_logs(
         repo,

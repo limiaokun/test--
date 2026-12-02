@@ -19,6 +19,7 @@ forbidden_paths:
 max_steps: 30
 timeout_seconds: 1800
 cost_limit: 3.0
+daily_cost_limit: 10.0
 max_patch_bytes: 2000000
 max_comment_chars: 20000
 ci_fix_enabled: true

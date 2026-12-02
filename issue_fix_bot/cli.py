@@ -2,11 +2,13 @@ import argparse
 import html
 import os
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 
 from dotenv import load_dotenv
 
 from issue_fix_bot import __version__
+from issue_fix_bot.cost import CostEntry, format_cost_lines, summarize_daily_cost
 from issue_fix_bot.github_client import GitHubClient
 from issue_fix_bot.models import AgentResult, RunContext, TestResult
 from issue_fix_bot.prepare import prepare_run
@@ -110,6 +112,44 @@ def _load_agent_result(artifact_dir: Path) -> AgentResult:
     )
 
 
+def _record_cost(client: GitHubClient, context: RunContext, result: AgentResult) -> None:
+    if result.cost is None:
+        return
+    entry = CostEntry(
+        ts=datetime.now(UTC).isoformat().replace("+00:00", "Z"),
+        cost_usd=result.cost.cost_usd,
+        mode=context.mode,
+        issue_number=context.issue_number,
+        model_name=result.cost.model_name or context.model_name,
+        api_calls=result.cost.api_calls,
+        run_url=context.run_url,
+        exit_status=result.exit_status,
+    )
+    try:
+        client.record_cost_entry(client.get_repo(context.repository), entry)
+    except Exception as exc:
+        print(f"warning: failed to record cost entry: {exc}", file=sys.stderr)
+
+
+def _daily_summary(client: GitHubClient, context: RunContext):
+    limit = context.config.daily_cost_limit
+    if limit is None:
+        return None
+    try:
+        texts = client.list_cost_ledger_comments(client.get_repo(context.repository))
+    except Exception as exc:
+        print(f"warning: failed to load cost ledger: {exc}", file=sys.stderr)
+        return None
+    return summarize_daily_cost(texts, daily_limit=limit)
+
+
+def _append_cost_footer(message: str, result: AgentResult, daily) -> str:
+    lines = format_cost_lines(result.cost, daily=daily)
+    if not lines:
+        return message
+    return message.rstrip() + "\n\n## Cost\n\n" + "\n".join(lines)
+
+
 def _publish(args: argparse.Namespace) -> int:
     context = RunContext.model_validate_json(Path(args.context).read_text(encoding="utf-8"))
     if context.mode not in {"fix", "ci_fix"}:
@@ -117,9 +157,16 @@ def _publish(args: argparse.Namespace) -> int:
 
     result = _load_agent_result(Path(args.artifact_dir))
     client = GitHubClient(_token())
-    issue = client.get_issue(client.get_repo(context.repository), context.issue_number)
+    repo = client.get_repo(context.repository)
+    issue = client.get_issue(repo, context.issue_number)
+    _record_cost(client, context, result)
+    daily = _daily_summary(client, context)
+
     if result.status != "success" or result.test.status == "failed":
-        client.post_status(issue, _failure_message(result, mode="fix"))
+        client.post_status(
+            issue,
+            _append_cost_footer(_failure_message(result, mode="fix"), result, daily),
+        )
         return 0
 
     try:
@@ -131,20 +178,20 @@ def _publish(args: argparse.Namespace) -> int:
             client=client,
         )
     except Exception as exc:
-        client.post_status(issue, f"修复已生成，但发布 PR 失败：`{exc}`")
+        client.post_status(
+            issue,
+            _append_cost_footer(f"修复已生成，但发布 PR 失败：`{exc}`", result, daily),
+        )
         return 1
 
     if published.status == "skipped":
-        client.post_status(
-            issue,
-            f"检测到已有 PR，跳过重复发布：{published.pull_request_url}",
-        )
+        message = f"检测到已有 PR，跳过重复发布：{published.pull_request_url}"
     else:
         prefix = "CI 自动修复已完成" if context.mode == "ci_fix" else "修复已完成"
-        client.post_status(
-            issue,
-            f"{prefix}并创建 Draft PR：{published.pull_request_url}\n\n请人工审查后再合并。",
+        message = (
+            f"{prefix}并创建 Draft PR：{published.pull_request_url}\n\n请人工审查后再合并。"
         )
+    client.post_status(issue, _append_cost_footer(message, result, daily))
     return 0
 
 
@@ -156,18 +203,24 @@ def _reply(args: argparse.Namespace) -> int:
     result = _load_agent_result(Path(args.artifact_dir))
     client = GitHubClient(_token())
     issue = client.get_issue(client.get_repo(context.repository), context.issue_number)
+    _record_cost(client, context, result)
+    daily = _daily_summary(client, context)
+
     if result.status != "success":
-        client.post_status(issue, _failure_message(result, mode="explain"))
+        client.post_status(
+            issue,
+            _append_cost_footer(_failure_message(result, mode="explain"), result, daily),
+        )
         return 0
 
     analysis = result.submission.strip() or "（未生成分析内容）"
-    client.post_status(
-        issue,
+    message = (
         "只读分析完成：\n\n"
         f"{analysis}\n\n"
         "---\n"
-        "此回复由 `issue-fix-bot` 的 `@bot explain` 生成，未修改仓库代码。",
+        "此回复由 `issue-fix-bot` 的 `@bot explain` 生成，未修改仓库代码。"
     )
+    client.post_status(issue, _append_cost_footer(message, result, daily))
     return 0
 
 

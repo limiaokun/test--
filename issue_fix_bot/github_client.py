@@ -8,6 +8,13 @@ from github.GithubException import GithubException
 from github.Issue import Issue
 from github.Repository import Repository
 
+from issue_fix_bot.cost import (
+    COST_LEDGER_MARKER,
+    COST_LEDGER_TITLE,
+    CostEntry,
+    serialize_cost_entry,
+)
+
 BOT_COMMENT_MARKER = "<!-- issue-fix-bot -->"
 
 
@@ -62,6 +69,38 @@ class GitHubClient:
 
     def post_status(self, issue: Issue, message: str) -> None:
         issue.create_comment(f"{BOT_COMMENT_MARKER}\n{message}")
+
+    def ensure_cost_ledger_issue(self, repo: Repository) -> Issue:
+        query = f'repo:{repo.full_name} is:issue "{COST_LEDGER_TITLE}" in:title'
+        try:
+            results = self.github.search_issues(query)
+            for issue in results:
+                if issue.title == COST_LEDGER_TITLE:
+                    return issue
+        except GithubException:
+            pass
+        for issue in repo.get_issues(state="open"):
+            if issue.title == COST_LEDGER_TITLE:
+                return issue
+        body = (
+            f"{COST_LEDGER_MARKER}\n"
+            "Automated cost ledger for issue-fix-bot.\n"
+            "Do not close. Entries are appended as comments."
+        )
+        return self.create_issue(repo, title=COST_LEDGER_TITLE, body=body)
+
+    def list_cost_ledger_comments(self, repo: Repository, *, limit: int = 200) -> list[str]:
+        issue = self.ensure_cost_ledger_issue(repo)
+        comments: list[str] = []
+        for comment in issue.get_comments():
+            comments.append(comment.body or "")
+            if len(comments) >= limit:
+                break
+        return comments
+
+    def record_cost_entry(self, repo: Repository, entry: CostEntry) -> None:
+        issue = self.ensure_cost_ledger_issue(repo)
+        issue.create_comment(serialize_cost_entry(entry))
 
     def get_open_pr_for_branch(
         self, repo: Repository, branch: str, base_branch: str

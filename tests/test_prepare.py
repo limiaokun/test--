@@ -3,6 +3,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from issue_fix_bot import prepare
+from issue_fix_bot.config import BotConfig
+from issue_fix_bot.cost import CostEntry, serialize_cost_entry
 
 
 class FakeIssue:
@@ -10,12 +12,19 @@ class FakeIssue:
 
 
 class FakeClient:
-    def __init__(self, permission: str, existing_pr: object | None = None) -> None:
+    def __init__(
+        self,
+        permission: str,
+        existing_pr: object | None = None,
+        *,
+        ledger_comments: list[str] | None = None,
+    ) -> None:
         self.permission = permission
         self.existing_pr = existing_pr
         self.issue = FakeIssue()
         self.statuses: list[str] = []
         self.base_sha_calls = 0
+        self.ledger_comments = list(ledger_comments or [])
 
     def get_repo(self, full_name: str) -> object:
         return object()
@@ -40,6 +49,9 @@ class FakeClient:
 
     def get_issue_comments(self, issue: FakeIssue) -> list[str]:
         return []
+
+    def list_cost_ledger_comments(self, repo: object, *, limit: int = 200) -> list[str]:
+        return list(self.ledger_comments[:limit])
 
 
 def write_event(tmp_path: Path, comment_body: str = "@bot fix this") -> Path:
@@ -153,3 +165,30 @@ def test_prepare_explain_skips_existing_pr_guard(tmp_path: Path, monkeypatch) ->
     context = json.loads(output_path.read_text(encoding="utf-8"))
     assert context["mode"] == "explain"
     assert "只读分析" in client.statuses[0]
+
+
+def test_prepare_stops_when_daily_cost_quota_exceeded(tmp_path: Path, monkeypatch) -> None:
+    from datetime import UTC, datetime
+
+    entry = serialize_cost_entry(
+        CostEntry(
+            ts=datetime.now(UTC).isoformat().replace("+00:00", "Z"),
+            cost_usd=12.0,
+            mode="fix",
+            issue_number=1,
+        )
+    )
+    client = FakeClient("write", ledger_comments=[entry])
+    monkeypatch.setattr(
+        prepare,
+        "load_bot_config",
+        lambda path: BotConfig(daily_cost_limit=10.0),
+    )
+
+    result, output_path, github_output = run_prepare(tmp_path, monkeypatch, client)
+
+    assert result == 0
+    assert not output_path.exists()
+    assert "should_run=false" in github_output.read_text(encoding="utf-8")
+    assert client.base_sha_calls == 0
+    assert "每日成本配额" in client.statuses[0]

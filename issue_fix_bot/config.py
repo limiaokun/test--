@@ -27,6 +27,7 @@ class BotConfig(BaseModel):
     max_steps: int = Field(default=30, ge=1, le=200)
     timeout_seconds: int = Field(default=1800, ge=60, le=7200)
     cost_limit: float = Field(default=3.0, gt=0, le=100)
+    daily_cost_limit: float | None = Field(default=10.0, ge=0.1, le=1000)
     max_patch_bytes: int = Field(default=2_000_000, ge=1024, le=20_000_000)
     max_comment_chars: int = Field(default=20_000, ge=1000, le=60_000)
     ci_fix_enabled: bool = True
