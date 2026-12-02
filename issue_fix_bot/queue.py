@@ -1,19 +1,21 @@
 from __future__ import annotations
 
 import json
+import os
 import threading
 import time
 import uuid
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, Protocol
 
 from issue_fix_bot.dispatch import execute_dispatch
 from issue_fix_bot.fleet import FleetConfig, default_fleet_path, load_fleet_config
 from issue_fix_bot.webhook import WebhookDecision
 
 JobStatus = Literal["pending", "running", "succeeded", "failed", "dead"]
+QueueBackendName = Literal["file", "redis"]
 
 
 def _utc_now() -> datetime:
@@ -70,7 +72,10 @@ class QueueJob:
 @dataclass(frozen=True)
 class QueueSettings:
     enabled: bool = False
+    backend: QueueBackendName = "file"
     directory: Path = Path(".issue-fix-bot/queue")
+    redis_url: str | None = None
+    redis_prefix: str = "issue-fix-bot"
     max_inflight: int = 2
     max_attempts: int = 3
     retry_backoff_seconds: float = 5.0
@@ -80,9 +85,15 @@ class QueueSettings:
         directory = Path(fleet.queue_directory)
         if not directory.is_absolute():
             directory = repo_root / directory
+        redis_url = (
+            fleet.queue_redis_url or (os.environ.get("ISSUE_FIX_BOT_REDIS_URL") or "").strip()
+        )
         return cls(
             enabled=fleet.queue_enabled,
+            backend=fleet.queue_backend,
             directory=directory,
+            redis_url=redis_url or None,
+            redis_prefix=fleet.queue_redis_prefix,
             max_inflight=fleet.queue_max_inflight,
             max_attempts=fleet.queue_max_attempts,
             retry_backoff_seconds=fleet.queue_retry_backoff_seconds,
@@ -97,6 +108,29 @@ class QueueStats:
     failed: int
     dead: int
     directory: Path
+    backend: QueueBackendName = "file"
+    location: str | None = None
+
+
+class JobQueueProtocol(Protocol):
+    settings: QueueSettings
+
+    def save(self, job: QueueJob) -> None: ...
+    def load(self, job_id: str) -> QueueJob | None: ...
+    def list_jobs(self) -> list[QueueJob]: ...
+    def stats(self) -> QueueStats: ...
+    def find_by_delivery(self, delivery_id: str) -> QueueJob | None: ...
+    def enqueue(
+        self,
+        *,
+        repository: str,
+        client_payload: dict[str, Any],
+        delivery_id: str | None = None,
+        reason: str = "",
+    ) -> QueueJob: ...
+    def claim_next(self, *, now: datetime | None = None) -> QueueJob | None: ...
+    def mark_succeeded(self, job: QueueJob, *, reason: str) -> None: ...
+    def mark_failure(self, job: QueueJob, *, error: str) -> None: ...
 
 
 class JobQueue:
@@ -147,6 +181,8 @@ class JobQueue:
             failed=counts["failed"],
             dead=counts["dead"],
             directory=self.root,
+            backend="file",
+            location=str(self.root),
         )
 
     def find_by_delivery(self, delivery_id: str) -> QueueJob | None:
@@ -227,12 +263,24 @@ def load_queue_settings(*, repo_root: Path, fleet_path: Path | None = None) -> Q
     return QueueSettings.from_fleet(fleet, repo_root=repo_root)
 
 
+def create_job_queue(
+    settings: QueueSettings,
+    *,
+    redis_client: Any | None = None,
+) -> JobQueueProtocol:
+    if settings.backend == "redis":
+        from issue_fix_bot.redis_queue import RedisJobQueue
+
+        return RedisJobQueue(settings, client=redis_client)
+    return JobQueue(settings)
+
+
 def enqueue_webhook_decision(
     decision: WebhookDecision,
     *,
     repo_root: Path,
     fleet_path: Path | None = None,
-    queue: JobQueue | None = None,
+    queue: JobQueueProtocol | None = None,
 ) -> QueueJob | None:
     from issue_fix_bot.dispatch import plan_dispatch
 
@@ -248,7 +296,7 @@ def enqueue_webhook_decision(
     if not plan.allowed:
         raise PermissionError(plan.reason)
     settings = load_queue_settings(repo_root=repo_root, fleet_path=fleet_path)
-    q = queue or JobQueue(settings)
+    q = queue or create_job_queue(settings)
     return q.enqueue(
         repository=decision.repository,
         client_payload=decision.client_payload,
@@ -258,7 +306,7 @@ def enqueue_webhook_decision(
 
 
 def process_one_job(
-    queue: JobQueue,
+    queue: JobQueueProtocol,
     *,
     repo_root: Path,
     fleet_path: Path | None = None,
@@ -301,11 +349,11 @@ def run_worker(
     once: bool = False,
     poll_interval: float = 1.0,
     client_factory: Any | None = None,
-    queue: JobQueue | None = None,
+    queue: JobQueueProtocol | None = None,
     token_env: dict[str, str] | None = None,
 ) -> int:
     settings = load_queue_settings(repo_root=repo_root, fleet_path=fleet_path)
-    q = queue or JobQueue(settings)
+    q = queue or create_job_queue(settings)
     processed = 0
     while True:
         job = process_one_job(

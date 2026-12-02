@@ -13,7 +13,7 @@ from issue_fix_bot import __version__
 from issue_fix_bot.auth import AuthDirectory, authenticate_request, unauthorized_headers
 from issue_fix_bot.cost import format_usd
 from issue_fix_bot.dispatch import FleetStatusReport, collect_fleet_status
-from issue_fix_bot.queue import JobQueue, QueueJob, load_queue_settings
+from issue_fix_bot.queue import QueueJob, create_job_queue, load_queue_settings
 
 
 def _utc_now_iso() -> str:
@@ -86,7 +86,7 @@ def build_console_snapshot(
     collect_fleet=collect_fleet_status,
 ) -> ConsoleSnapshot:
     settings = load_queue_settings(repo_root=repo_root, fleet_path=fleet_path)
-    queue = JobQueue(settings)
+    queue = create_job_queue(settings)
     stats = queue.stats()
     jobs = sorted(queue.list_jobs(), key=lambda item: item.updated_at, reverse=True)[:job_limit]
 
@@ -110,7 +110,9 @@ def build_console_snapshot(
         fleet_error=fleet_error,
         queue={
             "enabled": settings.enabled,
+            "backend": settings.backend,
             "directory": str(stats.directory),
+            "location": stats.location or str(stats.directory),
             "max_inflight": settings.max_inflight,
             "max_attempts": settings.max_attempts,
             "retry_backoff_seconds": settings.retry_backoff_seconds,
@@ -299,7 +301,9 @@ def render_console_html(snapshot: ConsoleSnapshot, *, operator: str | None = Non
       <h2>Queue</h2>
       <dl class="meta">
         <dt>enabled</dt><dd>{str(queue.get("enabled")).lower()}</dd>
-        <dt>directory</dt><dd><code>{html.escape(str(queue.get("directory")))}</code></dd>
+        <dt>backend</dt><dd>{html.escape(str(queue.get("backend") or "file"))}</dd>
+        <dt>location</dt>
+        <dd><code>{html.escape(str(queue.get("location") or queue.get("directory")))}</code></dd>
         <dt>inflight</dt><dd>{queue.get("running")} / {queue.get("max_inflight")}</dd>
         <dt>counts</dt>
         <dd>pending={queue.get("pending")} running={queue.get("running")}

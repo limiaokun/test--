@@ -5,9 +5,12 @@
 require_allowlist: false
 fleet_daily_cost_limit: 50.0
 
-# Local file queue for webhook fan-out (削峰 + 重试). Start: issue-fix-bot queue worker
+# Dispatch queue for webhook fan-out (削峰 + 重试). Start: issue-fix-bot queue worker
 queue_enabled: false
+queue_backend: file  # or redis
 queue_directory: .issue-fix-bot/queue
+# queue_redis_url: redis://127.0.0.1:6379/0  # or set ISSUE_FIX_BOT_REDIS_URL
+queue_redis_prefix: issue-fix-bot
 queue_max_inflight: 2
 queue_max_attempts: 3
 queue_retry_backoff_seconds: 5.0

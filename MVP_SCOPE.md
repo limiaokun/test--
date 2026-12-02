@@ -10,7 +10,7 @@
 4. 机器人推送分支并创建 Draft Pull Request。
 5. 维护者审查 PR 后决定是否合并。
 
-当前能力：**每仓 Actions 执行、可选 App Webhook 中央门禁调度、本地文件任务队列、本地/多租户运维控制面（可选操作员鉴权）、多模式命令、可选多模型 failover、Docker 沙箱、可选 GitHub App、fleet 策略与跨仓状态**。
+当前能力：**每仓 Actions 执行、可选 App Webhook 中央门禁调度、文件/Redis 任务队列、本地/多租户运维控制面（可选操作员鉴权）、多模式命令、可选多模型 failover、Docker 沙箱、可选 GitHub App、fleet 策略与跨仓状态**。
 
 ---
 
@@ -143,7 +143,7 @@
 - 不支持 GitLab。
 - 不支持自建 Git 服务。
 - 不搭建 Kubernetes 集群。
-- 不引入分布式消息队列（Redis/SQS 等；单机文件队列除外）。
+- 不引入云厂商队列 SaaS（SQS 等；可选 Redis 队列除外）。
 - 不引入分布式任务调度。
 - 不建设生产级监控平台。
 
@@ -227,6 +227,7 @@
 - [x] App Webhook 最小版：签名校验 + `webhook serve|handle` → `repository_dispatch` + 评论去重。
 - [x] 多仓库中央调度最小版：fleet 门禁分发、按仓 App token、`fleet status` 成本汇总。
 - [x] 本地任务队列最小版：文件队列、`queue_max_inflight`、退避重试、`queue worker`。
+- [x] 分布式队列最小版：可选 `queue_backend: redis`（`ISSUE_FIX_BOT_REDIS_URL` / `--extra redis`）。
 - [x] 本地 Web 控制台最小版：`console serve` 展示 fleet/queue，附 `/api/status`。
 - [x] 多租户控制面最小版：`controlplane serve` 按 `/t/<tenant>/…` 路由 webhook/console/worker。
 - [x] 控制台鉴权最小版：Bearer/Basic/`X-Operator-Token`，支持多操作员 token。
@@ -237,8 +238,8 @@
 
 ### 长线候选
 
-- 分布式消息队列（Redis/SQS 等；当前为单机文件队列）。
 - 商业托管 SaaS 与计费 / 完整账号体系。
+- 云厂商队列（SQS 等；当前支持文件 + Redis）。
 
 ### 明确后置（见「本期不做」）
 

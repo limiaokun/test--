@@ -374,14 +374,15 @@ def _webhook_serve(args: argparse.Namespace) -> int:
 
 
 def _queue_status(args: argparse.Namespace) -> int:
-    from issue_fix_bot.queue import JobQueue, load_queue_settings
+    from issue_fix_bot.queue import create_job_queue, load_queue_settings
 
     settings = load_queue_settings(
         repo_root=Path(args.repo_root),
         fleet_path=Path(args.fleet) if args.fleet else None,
     )
-    stats = JobQueue(settings).stats()
-    print(f"directory: {stats.directory}")
+    stats = create_job_queue(settings).stats()
+    print(f"backend: {settings.backend}")
+    print(f"location: {stats.location or stats.directory}")
     print(f"enabled: {settings.enabled}")
     print(f"max_inflight: {settings.max_inflight}")
     print(f"max_attempts: {settings.max_attempts}")

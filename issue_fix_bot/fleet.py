@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -37,19 +37,34 @@ class FleetConfig(BaseModel):
     require_allowlist: bool = False
     fleet_daily_cost_limit: float | None = Field(default=None, ge=0.1, le=10_000)
     queue_enabled: bool = False
+    queue_backend: Literal["file", "redis"] = "file"
     queue_directory: str = ".issue-fix-bot/queue"
+    queue_redis_url: str | None = None
+    queue_redis_prefix: str = "issue-fix-bot"
     queue_max_inflight: int = Field(default=2, ge=1, le=32)
     queue_max_attempts: int = Field(default=3, ge=1, le=20)
     queue_retry_backoff_seconds: float = Field(default=5.0, ge=0.1, le=3600)
     defaults: dict[str, Any] = Field(default_factory=dict)
     repositories: dict[str, RepoOverride] = Field(default_factory=dict)
 
-    @field_validator("queue_directory")
+    @field_validator("queue_directory", "queue_redis_prefix")
     @classmethod
-    def queue_directory_must_not_be_blank(cls, value: str) -> str:
+    def queue_strings_must_not_be_blank(cls, value: str) -> str:
         cleaned = value.strip()
         if not cleaned:
-            raise ValueError("queue_directory must not be blank")
+            raise ValueError("value must not be blank")
+        return cleaned
+
+    @field_validator("queue_redis_url")
+    @classmethod
+    def queue_redis_url_must_look_valid(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if not cleaned:
+            return None
+        if not cleaned.startswith(("redis://", "rediss://", "unix://")):
+            raise ValueError("queue_redis_url must start with redis://, rediss://, or unix://")
         return cleaned
 
     @field_validator("defaults")

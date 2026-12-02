@@ -160,25 +160,30 @@ uv run issue-fix-bot webhook handle --body body.json --signature "sha256=..." --
 
 本地可用 ngrok 等把 `8787` 暴露为 HTTPS。`--dry-run` 只解析/门禁，不真正 `repository_dispatch`。
 
-### 本地任务队列（削峰 / 重试）
+### 任务队列（削峰 / 重试）
 
-在 fleet 中打开队列后，webhook 只负责入队，由独立 worker 限流并发并重试：
+在 fleet 中打开队列后，webhook 只负责入队，由独立 worker 限流并发并重试。默认文件后端；可切 Redis：
 
 ```yaml
 queue_enabled: true
+queue_backend: file  # or redis
 queue_directory: .issue-fix-bot/queue
+# queue_backend: redis
+# queue_redis_url: redis://127.0.0.1:6379/0   # or ISSUE_FIX_BOT_REDIS_URL
+# queue_redis_prefix: issue-fix-bot
 queue_max_inflight: 2
 queue_max_attempts: 3
 queue_retry_backoff_seconds: 5.0
 ```
 
 ```bash
+uv sync --extra redis   # 仅 Redis 后端需要
 uv run issue-fix-bot queue status
-uv run issue-fix-bot queue worker          # 常驻
-uv run issue-fix-bot queue worker --once   # 处理一条后退出
+uv run issue-fix-bot queue worker
+uv run issue-fix-bot queue worker --once
 ```
 
-同一 `X-GitHub-Delivery` 只会入队一次。队列文件默认写在 `.issue-fix-bot/queue/`（已在 `.gitignore`）。
+同一 `X-GitHub-Delivery` 只会入队一次。文件队列默认写在 `.issue-fix-bot/queue/`（已在 `.gitignore`）。
 
 ## 本地 Web 控制台（最小版）
 
@@ -249,7 +254,7 @@ uv run issue-fix-bot agent \
 
 - 自动合并或部署
 - 商业托管 SaaS / 完整账号体系（自托管 token 多操作员鉴权已提供最小版）
-- 分布式消息队列
+- SQS/云厂商队列 SaaS（可选 Redis 队列后端已提供最小版）
 - 多 Agent 协作
 - Kubernetes 和生产监控
 

@@ -16,10 +16,16 @@ dependencies = [
 [project.scripts]
 issue-fix-bot = "issue_fix_bot.cli:main"
 
+[project.optional-dependencies]
+redis = [
+  "redis>=5,<6",
+]
+
 [dependency-groups]
 dev = [
   "pytest>=8.3,<9",
   "ruff>=0.8,<1",
+  "fakeredis>=2.26,<3",
 ]
 
 [build-system]
