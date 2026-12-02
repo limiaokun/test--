@@ -23,8 +23,11 @@ def is_secret_env_key(key: str) -> bool:
 
 
 def _is_wsl_bash(path: str) -> bool:
-    normalized = os.path.normcase(os.path.abspath(path))
-    return any(normalized.endswith(suffix) for suffix in _WSL_BASH_SUFFIXES)
+    candidate = os.path.abspath(path) if os.name == "nt" else path
+    normalized = os.path.normcase(candidate).replace("/", "\\").lower()
+    return any(
+        normalized.endswith(suffix.replace("/", "\\").lower()) for suffix in _WSL_BASH_SUFFIXES
+    )
 
 
 def windows_bash() -> str | None:
