@@ -18,6 +18,19 @@ class IssueCommentEvent(BaseModel):
     mode: Literal["fix", "explain"] = "fix"
 
 
+class WorkflowRunEvent(BaseModel):
+    repository: str
+    workflow_name: str
+    workflow_run_id: int
+    workflow_run_url: str
+    conclusion: str
+    event_name: str
+    head_branch: str
+    head_sha: str
+    default_branch: str
+    actor: str
+
+
 class RunContext(BaseModel):
     repository: str
     issue_number: int
@@ -29,8 +42,11 @@ class RunContext(BaseModel):
     triggered_by: str
     trigger_comment_id: int
     model_name: str
-    mode: Literal["fix", "explain"] = "fix"
+    mode: Literal["fix", "explain", "ci_fix"] = "fix"
+    branch_name: str | None = None
     run_url: str | None = None
+    ci_run_id: int | None = None
+    ci_run_url: str | None = None
     config: BotConfig
 
 

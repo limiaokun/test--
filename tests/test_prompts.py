@@ -47,3 +47,15 @@ def test_explain_task_is_read_only() -> None:
     assert "Do not modify any files" in task
     assert "Allowed paths:" not in task
     assert "Test command:" not in task
+
+
+def test_ci_fix_task_mentions_failed_sha_and_logs() -> None:
+    run = context()
+    run.mode = "ci_fix"
+    run.ci_run_url = "https://example.invalid/actions/runs/1"
+    run.issue_body = "FAILED tests/test_app.py"
+    task = build_task(run)
+    assert "Fix the failing CI run" in task
+    assert "Failed SHA: abc123" in task
+    assert "FAILED tests/test_app.py" in task
+    assert "uv run pytest" in task or "Test command:" in task

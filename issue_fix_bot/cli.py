@@ -10,6 +10,7 @@ from issue_fix_bot import __version__
 from issue_fix_bot.github_client import GitHubClient
 from issue_fix_bot.models import AgentResult, RunContext, TestResult
 from issue_fix_bot.prepare import prepare_run
+from issue_fix_bot.prepare_ci import prepare_ci_run
 from issue_fix_bot.process import normalize_no_proxy_env
 from issue_fix_bot.publisher import publish_changes
 
@@ -38,6 +39,21 @@ def _prepare(args: argparse.Namespace) -> int:
         github_output=github_output,
         token=_token(),
         trigger=args.trigger,
+        model_override=args.model,
+    )
+
+
+def _prepare_ci(args: argparse.Namespace) -> int:
+    event_path = Path(args.event_path) if args.event_path else None
+    if event_path is None:
+        raise RuntimeError("--event-path or GITHUB_EVENT_PATH is required")
+    github_output = Path(args.github_output) if args.github_output else None
+    return prepare_ci_run(
+        event_path=event_path,
+        repo_root=Path(args.repo_root),
+        output_path=Path(args.output),
+        github_output=github_output,
+        token=_token(),
         model_override=args.model,
     )
 
@@ -96,8 +112,8 @@ def _load_agent_result(artifact_dir: Path) -> AgentResult:
 
 def _publish(args: argparse.Namespace) -> int:
     context = RunContext.model_validate_json(Path(args.context).read_text(encoding="utf-8"))
-    if context.mode != "fix":
-        raise RuntimeError(f"publish requires fix mode, got {context.mode}")
+    if context.mode not in {"fix", "ci_fix"}:
+        raise RuntimeError(f"publish requires fix or ci_fix mode, got {context.mode}")
 
     result = _load_agent_result(Path(args.artifact_dir))
     client = GitHubClient(_token())
@@ -124,9 +140,10 @@ def _publish(args: argparse.Namespace) -> int:
             f"检测到已有 PR，跳过重复发布：{published.pull_request_url}",
         )
     else:
+        prefix = "CI 自动修复已完成" if context.mode == "ci_fix" else "修复已完成"
         client.post_status(
             issue,
-            f"修复已完成并创建 Draft PR：{published.pull_request_url}\n\n请人工审查后再合并。",
+            f"{prefix}并创建 Draft PR：{published.pull_request_url}\n\n请人工审查后再合并。",
         )
     return 0
 
@@ -175,13 +192,27 @@ def build_parser() -> argparse.ArgumentParser:
     prepare_parser.add_argument("--model")
     prepare_parser.set_defaults(func=_prepare)
 
+    prepare_ci_parser = subparsers.add_parser(
+        "prepare-ci",
+        help="validate a failed CI workflow_run and build run context",
+    )
+    prepare_ci_parser.add_argument("--event-path", default=os.getenv("GITHUB_EVENT_PATH"))
+    prepare_ci_parser.add_argument("--repo-root", default=".")
+    prepare_ci_parser.add_argument("--output", default=".issue-fix-bot/run-context.json")
+    prepare_ci_parser.add_argument("--github-output", default=os.getenv("GITHUB_OUTPUT"))
+    prepare_ci_parser.add_argument("--model")
+    prepare_ci_parser.set_defaults(func=_prepare_ci)
+
     agent_parser = subparsers.add_parser("agent", help="run the coding or explain agent")
     agent_parser.add_argument("--context", required=True)
     agent_parser.add_argument("--repo-root", default=".")
     agent_parser.add_argument("--output-dir", required=True)
     agent_parser.set_defaults(func=_agent)
 
-    publish_parser = subparsers.add_parser("publish", help="publish a Draft PR for fix mode")
+    publish_parser = subparsers.add_parser(
+        "publish",
+        help="publish a Draft PR for fix or ci_fix mode",
+    )
     publish_parser.add_argument("--context", required=True)
     publish_parser.add_argument("--artifact-dir", required=True)
     publish_parser.add_argument("--repo-root", default=".")

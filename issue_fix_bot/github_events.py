@@ -1,6 +1,6 @@
 from typing import Literal
 
-from issue_fix_bot.models import IssueCommentEvent
+from issue_fix_bot.models import IssueCommentEvent, WorkflowRunEvent
 
 FIX_TRIGGER = "@bot fix this"
 EXPLAIN_TRIGGER = "@bot explain"
@@ -56,4 +56,36 @@ def parse_issue_comment_event(
         commenter_type=commenter.get("type") or "Unknown",
         base_branch=repository.get("default_branch") or "main",
         mode=mode,
+    )
+
+
+def parse_workflow_run_event(payload: dict) -> WorkflowRunEvent | None:
+    if payload.get("action") != "completed":
+        return None
+
+    workflow_run = payload.get("workflow_run") or {}
+    conclusion = (workflow_run.get("conclusion") or "").lower()
+    if conclusion != "failure":
+        return None
+
+    repository = payload.get("repository") or {}
+    actor = ((workflow_run.get("actor") or {}).get("login")) or (
+        (payload.get("sender") or {}).get("login")
+    ) or "unknown"
+    head_sha = workflow_run.get("head_sha") or ""
+    head_branch = workflow_run.get("head_branch") or ""
+    if not head_sha or not head_branch:
+        return None
+
+    return WorkflowRunEvent(
+        repository=repository["full_name"],
+        workflow_name=workflow_run.get("name") or "",
+        workflow_run_id=int(workflow_run["id"]),
+        workflow_run_url=workflow_run.get("html_url") or "",
+        conclusion=conclusion,
+        event_name=workflow_run.get("event") or "",
+        head_branch=head_branch,
+        head_sha=head_sha,
+        default_branch=repository.get("default_branch") or "main",
+        actor=actor,
     )

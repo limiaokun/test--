@@ -29,6 +29,26 @@ class BotConfig(BaseModel):
     cost_limit: float = Field(default=3.0, gt=0, le=100)
     max_patch_bytes: int = Field(default=2_000_000, ge=1024, le=20_000_000)
     max_comment_chars: int = Field(default=20_000, ge=1000, le=60_000)
+    ci_fix_enabled: bool = True
+    ci_fix_workflow_name: str = "CI"
+    ci_fix_branches: list[str] = Field(default_factory=lambda: ["main"])
+    max_ci_log_chars: int = Field(default=30_000, ge=2000, le=100_000)
+
+    @field_validator("ci_fix_branches")
+    @classmethod
+    def ci_fix_branches_must_not_be_empty(cls, value: list[str]) -> list[str]:
+        cleaned = [item.strip() for item in value if item and item.strip()]
+        if not cleaned:
+            raise ValueError("ci_fix_branches must contain at least one branch")
+        return cleaned
+
+    @field_validator("ci_fix_workflow_name")
+    @classmethod
+    def ci_fix_workflow_name_must_not_be_blank(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("ci_fix_workflow_name must not be blank")
+        return cleaned
 
     @field_validator("allowed_paths")
     @classmethod

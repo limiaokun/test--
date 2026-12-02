@@ -1,0 +1,129 @@
+name: CI Fix Bot
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+
+permissions: {}
+
+concurrency:
+  group: ci-fix-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+      pull-requests: read
+    outputs:
+      should_run: ${{ steps.prepare.outputs.should_run }}
+      base_sha: ${{ steps.prepare.outputs.base_sha }}
+      mode: ${{ steps.prepare.outputs.mode }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: uv sync --frozen --dev
+      - id: prepare
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          uv run python -m issue_fix_bot prepare-ci \
+            --event-path "$GITHUB_EVENT_PATH" \
+            --repo-root . \
+            --output "$RUNNER_TEMP/issue-fix-bot/run-context.json" \
+            --github-output "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: steps.prepare.outputs.should_run == 'true'
+        with:
+          name: ci-fix-context
+          path: ${{ runner.temp }}/issue-fix-bot/run-context.json
+          if-no-files-found: error
+
+  agent:
+    needs: prepare
+    if: needs.prepare.outputs.should_run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.base_sha }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: uv sync --frozen --dev
+      - uses: actions/download-artifact@v4
+        with:
+          name: ci-fix-context
+          path: ${{ runner.temp }}/issue-fix-bot
+      - env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+        run: |
+          uv run python -m issue_fix_bot agent \
+            --context "$RUNNER_TEMP/issue-fix-bot/run-context.json" \
+            --repo-root . \
+            --output-dir "$RUNNER_TEMP/issue-fix-bot/run"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ci-fix-run
+          path: ${{ runner.temp }}/issue-fix-bot/run
+          if-no-files-found: warn
+
+  publish:
+    needs: [prepare, agent]
+    if: always() && needs.prepare.outputs.should_run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.base_sha }}
+          persist-credentials: true
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: uv sync --frozen --dev
+      - uses: actions/download-artifact@v4
+        with:
+          name: ci-fix-context
+          path: ${{ runner.temp }}/issue-fix-bot
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: ci-fix-run
+          path: ${{ runner.temp }}/issue-fix-bot/run
+      - env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          uv run python -m issue_fix_bot publish \
+            --context "$RUNNER_TEMP/issue-fix-bot/run-context.json" \
+            --artifact-dir "$RUNNER_TEMP/issue-fix-bot/run" \
+            --repo-root .

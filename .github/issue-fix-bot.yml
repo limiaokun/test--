@@ -21,3 +21,8 @@ timeout_seconds: 1800
 cost_limit: 3.0
 max_patch_bytes: 2000000
 max_comment_chars: 20000
+ci_fix_enabled: true
+ci_fix_workflow_name: CI
+ci_fix_branches:
+  - main
+max_ci_log_chars: 30000

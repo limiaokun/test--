@@ -4,15 +4,16 @@
 
 - `@bot fix this`：读取 Issue、修改代码、运行测试，并创建 Draft PR 供人工审查。
 - `@bot explain`：只读分析代码，把结论回复到 Issue，不改仓库、不建 PR。
+- CI 失败自动修复：监听名为 `CI` 的 workflow 在配置分支（默认 `main`）失败后，拉取失败日志、自动修复并开 Draft PR。
 
 ## 核心流程
 
-1. `prepare`：识别 `fix` / `explain` 触发命令，校验维护者写权限，读取 Issue 与仓库配置，生成运行上下文。
+1. `prepare` / `prepare-ci`：识别 Issue 触发或 CI 失败事件，校验权限/配置，生成运行上下文。
 2. `agent`：在只读 GitHub 权限的独立作业中运行 `mini-swe-agent`。
-   - `fix`：生成补丁并执行测试。
+   - `fix` / `ci_fix`：生成补丁并执行测试。
    - `explain`：只读检查代码并产出分析文本；若工作区被改动则失败。
 3. 收尾作业按模式分流：
-   - `publish`（仅 `fix`）：校验补丁、推送分支并创建 Draft PR。
+   - `publish`（`fix` / `ci_fix`）：校验补丁、推送分支并创建 Draft PR。
    - `reply`（仅 `explain`）：把分析结果发回 Issue 评论。
 
 Agent 作业不接收 GitHub 写令牌，checkout 不持久化凭据，Shell 命令会移除名称包含 `KEY`、`TOKEN`、`SECRET`、`PASSWORD`、`CREDENTIAL` 的环境变量，命令输出也会在返回模型前脱敏。
@@ -61,7 +62,7 @@ max_patch_bytes: 2000000
 3. 确认仓库允许运行 GitHub Actions。
 4. 维护者在 Issue 中评论 `@bot fix this` 或 `@bot explain`。
 
-工作流按模式隔离权限：`fix` 走 `prepare → agent → publish`；`explain` 走 `prepare → agent → reply`。发布作业使用 `GITHUB_TOKEN` 推送 `bot/issue-<编号>` 分支并创建 Draft PR，不会自动合并。
+工作流按模式隔离权限：`fix` 走 `prepare → agent → publish`；`explain` 走 `prepare → agent → reply`；CI 失败走独立的 `CI Fix Bot`（`prepare-ci → agent → publish`）。发布作业使用 `GITHUB_TOKEN` 推送 `bot/issue-<编号>` 或 `bot/ci-<sha>` 分支并创建 Draft PR，不会自动合并。为避免循环，`bot/**` 分支上的 CI 失败不会再次触发自动修复。
 
 ## 手动运行 Agent
 

@@ -4,7 +4,7 @@ from pathlib import Path
 
 from issue_fix_bot.github_client import GitHubClient
 from issue_fix_bot.models import AgentResult, PublishResult, RunContext
-from issue_fix_bot.naming import branch_for_issue
+from issue_fix_bot.naming import resolve_branch_name
 from issue_fix_bot.patch import apply_patch, inspect_patch_paths, validate_changed_paths
 
 
@@ -52,9 +52,12 @@ def _pull_request_body(context: RunContext, result: AgentResult) -> str:
         if test_output
         else "No test output."
     )
+    related = f"Related Issue: #{context.issue_number}"
+    if context.ci_run_url:
+        related += f"\nCI run: {context.ci_run_url}"
     return (
         f"## Summary\n\n{summary}\n\n"
-        f"Related Issue: #{context.issue_number}\n\n"
+        f"{related}\n\n"
         f"## Tests\n\n- Status: **{test_status}**\n"
         f"- Command: `{result.test.command or '(not configured)'}`\n\n"
         f"{test_details}\n\n"
@@ -79,7 +82,10 @@ def publish_changes(
     if not result.patch_file:
         raise PublishError("agent result does not contain a patch")
 
-    branch = branch_for_issue(context.issue_number)
+    branch = resolve_branch_name(
+        issue_number=context.issue_number,
+        branch_name=context.branch_name,
+    )
     repo = client.get_repo(context.repository)
     existing_pr = client.get_open_pr_for_branch(repo, branch, context.base_branch)
     if existing_pr is not None:
@@ -103,16 +109,27 @@ def publish_changes(
     if _branch_exists(repo_dir, branch):
         raise PublishError(f"remote branch already exists: {branch}")
 
+    commit_message = (
+        f"fix: resolve CI failure for {context.base_sha[:7]}"
+        if context.mode == "ci_fix"
+        else f"fix: resolve issue #{context.issue_number}"
+    )
+    pr_title = (
+        f"fix: CI failure on {context.base_sha[:7]}"
+        if context.mode == "ci_fix"
+        else f"fix: resolve issue #{context.issue_number}"
+    )
+
     _git_text(repo_dir, "checkout", "-b", branch)
     apply_patch(repo_dir, patch_path)
     _git_text(repo_dir, "config", "user.name", "issue-fix-bot")
     _git_text(repo_dir, "config", "user.email", "issue-fix-bot@users.noreply.github.com")
     _git_text(repo_dir, "add", "-A")
-    _git_text(repo_dir, "commit", "-m", f"fix: resolve issue #{context.issue_number}")
+    _git_text(repo_dir, "commit", "-m", commit_message)
     _git_text(repo_dir, "push", "-u", "origin", branch)
 
     pull = repo.create_pull(
-        title=f"fix: resolve issue #{context.issue_number}",
+        title=pr_title,
         body=_pull_request_body(context, result),
         base=context.base_branch,
         head=branch,
