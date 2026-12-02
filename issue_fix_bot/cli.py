@@ -28,10 +28,9 @@ def _status(_args: argparse.Namespace) -> int:
 
 
 def _token() -> str:
-    token = os.getenv("GITHUB_TOKEN") or os.getenv("GH_TOKEN")
-    if not token:
-        raise RuntimeError("GITHUB_TOKEN is required")
-    return token
+    from issue_fix_bot.github_app import resolve_github_token
+
+    return resolve_github_token()
 
 
 def _prepare(args: argparse.Namespace) -> int:

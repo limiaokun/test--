@@ -1,0 +1,44 @@
+name: Resolve GitHub token
+description: Prefer a GitHub App installation token; fall back to GITHUB_TOKEN.
+
+inputs:
+  app-id:
+    description: GitHub App ID
+    required: false
+    default: ""
+  app-private-key:
+    description: GitHub App private key PEM
+    required: false
+    default: ""
+  fallback-token:
+    description: Fallback token when App credentials are unset
+    required: true
+
+outputs:
+  token:
+    description: Token for GitHub API / git push
+    value: ${{ steps.result.outputs.token }}
+
+runs:
+  using: composite
+  steps:
+    - id: app
+      if: ${{ inputs.app-id != '' && inputs.app-private-key != '' }}
+      uses: actions/create-github-app-token@v2
+      with:
+        app-id: ${{ inputs.app-id }}
+        private-key: ${{ inputs.app-private-key }}
+
+    - id: result
+      shell: bash
+      run: |
+        if [ -n "${APP_TOKEN}" ]; then
+          echo "token=${APP_TOKEN}" >> "$GITHUB_OUTPUT"
+          echo "Using GitHub App installation token"
+        else
+          echo "token=${FALLBACK_TOKEN}" >> "$GITHUB_OUTPUT"
+          echo "Using fallback GITHUB_TOKEN"
+        fi
+      env:
+        APP_TOKEN: ${{ steps.app.outputs.token }}
+        FALLBACK_TOKEN: ${{ inputs.fallback-token }}

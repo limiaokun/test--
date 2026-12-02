@@ -224,11 +224,12 @@
 
 - [x] `@bot status` CLI 子命令（演示 Issue #3）。
 - [x] 文档/分支收尾：清理过期 `bot/**` 分支、本地代理说明。
+- [x] GitHub App 可选鉴权（installation token + Actions 回退 `GITHUB_TOKEN`）。
 
 ### 中线候选
 
-- GitHub App（多仓安装、权限与审计更正规）。
-- 多仓库管理（建议先有 GitHub App）。
+- 多仓库管理（统一配置/配额/触发；建议在已安装 App 的仓库上扩展）。
+- 将触发从 Actions `issue_comment` 迁到 App Webhook（可选，非必须）。
 
 ### 长线候选
 

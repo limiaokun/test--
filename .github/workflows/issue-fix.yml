@@ -27,6 +27,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - id: token
+        uses: ./.github/actions/resolve-github-token
+        with:
+          app-id: ${{ secrets.ISSUE_FIX_BOT_APP_ID }}
+          app-private-key: ${{ secrets.ISSUE_FIX_BOT_APP_PRIVATE_KEY }}
+          fallback-token: ${{ secrets.GITHUB_TOKEN }}
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
@@ -36,7 +42,7 @@ jobs:
       - run: uv sync --frozen --dev
       - id: prepare
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ steps.token.outputs.token }}
         run: |
           uv run python -m issue_fix_bot prepare \
             --event-path "$GITHUB_EVENT_PATH" \
@@ -105,8 +111,17 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.prepare.outputs.base_sha }}
-          persist-credentials: true
-          token: ${{ secrets.GITHUB_TOKEN }}
+          persist-credentials: false
+      - id: token
+        uses: ./.github/actions/resolve-github-token
+        with:
+          app-id: ${{ secrets.ISSUE_FIX_BOT_APP_ID }}
+          app-private-key: ${{ secrets.ISSUE_FIX_BOT_APP_PRIVATE_KEY }}
+          fallback-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Configure git credentials
+        run: git remote set-url origin "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+        env:
+          TOKEN: ${{ steps.token.outputs.token }}
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
@@ -124,7 +139,7 @@ jobs:
           name: issue-fix-run
           path: ${{ runner.temp }}/issue-fix-bot/run
       - env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ steps.token.outputs.token }}
         run: |
           uv run python -m issue_fix_bot publish \
             --context "$RUNNER_TEMP/issue-fix-bot/run-context.json" \
@@ -148,6 +163,12 @@ jobs:
         with:
           ref: ${{ needs.prepare.outputs.base_sha }}
           persist-credentials: false
+      - id: token
+        uses: ./.github/actions/resolve-github-token
+        with:
+          app-id: ${{ secrets.ISSUE_FIX_BOT_APP_ID }}
+          app-private-key: ${{ secrets.ISSUE_FIX_BOT_APP_PRIVATE_KEY }}
+          fallback-token: ${{ secrets.GITHUB_TOKEN }}
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
@@ -165,7 +186,7 @@ jobs:
           name: issue-fix-run
           path: ${{ runner.temp }}/issue-fix-bot/run
       - env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ steps.token.outputs.token }}
         run: |
           uv run python -m issue_fix_bot reply \
             --context "$RUNNER_TEMP/issue-fix-bot/run-context.json" \

@@ -88,12 +88,31 @@ max_patch_bytes: 2000000
 
 ## GitHub Actions
 
-1. 将本项目的 `issue_fix_bot/`、`pyproject.toml`、`uv.lock`、`README.md` 和 `.github/workflows/` 复制到目标仓库。
+1. 将本项目的 `issue_fix_bot/`、`pyproject.toml`、`uv.lock`、`README.md`、`.github/workflows/` 和 `.github/actions/` 复制到目标仓库。
 2. 在仓库 Secrets 中添加 `DEEPSEEK_API_KEY`。
-3. 确认仓库允许运行 GitHub Actions。
-4. 维护者在 Issue 中评论 `@bot fix this` 或 `@bot explain`；在 PR 中评论 `@bot review`。
+3. （可选）配置 GitHub App 凭证，见下方「GitHub App」。
+4. 确认仓库允许运行 GitHub Actions。
+5. 维护者在 Issue 中评论 `@bot fix this` 或 `@bot explain`；在 PR 中评论 `@bot review`。
 
-工作流按模式隔离权限：`fix` 走 `prepare → agent → publish`；`explain` / `review` 走 `prepare → agent → reply`；CI 失败走独立的 `CI Fix Bot`（`prepare-ci → agent → publish`）。发布作业使用 `GITHUB_TOKEN` 推送 `bot/issue-<编号>` 或 `bot/ci-<sha>` 分支并创建 Draft PR，不会自动合并。为避免循环，`bot/**` 分支上的 CI 失败不会再次触发自动修复。`@bot review` 只发表审查评论，不会批准或合并 PR。
+工作流按模式隔离权限：`fix` 走 `prepare → agent → publish`；`explain` / `review` 走 `prepare → agent → reply`；CI 失败走独立的 `CI Fix Bot`（`prepare-ci → agent → publish`）。发布作业使用 App installation token（若已配置）或 `GITHUB_TOKEN` 推送 `bot/issue-<编号>` 或 `bot/ci-<sha>` 分支并创建 Draft PR，不会自动合并。为避免循环，`bot/**` 分支上的 CI 失败不会再次触发自动修复。`@bot review` 只发表审查评论，不会批准或合并 PR。
+
+## GitHub App（可选）
+
+未配置 App 时行为与从前一致，继续使用 `secrets.GITHUB_TOKEN`。配置后，`prepare` / `publish` / `reply` 会优先使用 App installation token，便于后续多仓安装与更清晰的权限边界。
+
+1. 在 GitHub 创建 GitHub App（Repository permissions 建议）：
+   - Contents: Read and write
+   - Issues: Read and write
+   - Pull requests: Read and write
+   - Actions: Read（CI 修复拉日志需要）
+2. 生成并下载 Private Key；记下 App ID。
+3. 将 App 安装到目标仓库。
+4. 在仓库 Secrets 中添加：
+   - `ISSUE_FIX_BOT_APP_ID`
+   - `ISSUE_FIX_BOT_APP_PRIVATE_KEY`（PEM 全文；多行可保留，或把换行写成 `\n`）
+   - （可选）`ISSUE_FIX_BOT_APP_INSTALLATION_ID`；本地若无此值，需同时提供 `GITHUB_REPOSITORY=owner/repo` 以便自动查找安装。
+
+本地也可不设 `GITHUB_TOKEN`，只靠上述 App 环境变量调用 API。
 
 ## 手动运行 Agent
 
@@ -129,7 +148,7 @@ uv run issue-fix-bot agent \
 ## 不做
 
 - 自动合并或部署
-- 多仓库管理
+- 多仓库管理（App 鉴权已可选；统一控制面仍后置）
 - Web UI、用户系统、任务队列
 - 多 Agent 协作
 - Kubernetes 和生产监控
