@@ -4,7 +4,9 @@
 
 - `@bot fix this`：读取 Issue、修改代码、运行测试，并创建 Draft PR 供人工审查。
 - `@bot explain`：只读分析代码，把结论回复到 Issue，不改仓库、不建 PR。
+- `@bot review`：在 PR 评论触发只读审查，回复审查意见（不批准/合并）。
 - CI 失败自动修复：监听名为 `CI` 的 workflow 在配置分支（默认 `main`）失败后，拉取失败日志、自动修复并开 Draft PR。
+- CLI 健康检查：`issue-fix-bot ping` 输出 `pong`，`issue-fix-bot status` 输出 `ok`。
 
 ## 核心流程
 
@@ -14,7 +16,7 @@
    - `explain`：只读检查代码并产出分析文本；若工作区被改动则失败。
 3. 收尾作业按模式分流：
    - `publish`（`fix` / `ci_fix`）：校验补丁、推送分支并创建 Draft PR。
-   - `reply`（仅 `explain`）：把分析结果发回 Issue 评论。
+   - `reply`（`explain` / `review`）：把分析或审查结果发回评论。
 
 Agent 作业不接收 GitHub 写令牌，checkout 不持久化凭据，Shell 命令会移除名称包含 `KEY`、`TOKEN`、`SECRET`、`PASSWORD`、`CREDENTIAL` 的环境变量，命令输出也会在返回模型前脱敏。
 
@@ -27,11 +29,25 @@ uv sync --all-extras --dev
 cp .env.example .env
 # 在 .env 中填写 DEEPSEEK_API_KEY
 uv run issue-fix-bot --help
+uv run issue-fix-bot status
 uv run ruff check .
 uv run pytest
 ```
 
 默认模型为 `deepseek/deepseek-flash`。DeepSeek 官方 API 使用 `deepseek-flash` 别名，当前映射到 DeepSeek-V4.1-Flash-1017；LiteLLM 需要 provider 前缀。本地 `.env` 会覆盖同名环境变量，GitHub Actions 中仍从 Secrets 注入密钥。
+
+### 本地代理（Windows）
+
+若系统已开 HTTP 代理但 `git` / 部分 CLI 仍连不上 GitHub，可在当前终端临时注入（不要写进仓库配置）：
+
+```powershell
+$env:HTTP_PROXY = "http://127.0.0.1:<port>"
+$env:HTTPS_PROXY = "http://127.0.0.1:<port>"
+git fetch origin
+git push origin HEAD
+```
+
+`<port>` 以本机代理软件为准（例如系统代理里的 `127.0.0.1:xxxxx`）。PowerShell 的 `Invoke-WebRequest` 会走系统代理，`git` 默认不一定会。
 
 ## 仓库配置
 

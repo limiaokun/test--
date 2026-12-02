@@ -94,6 +94,13 @@ def test_ping_prints_pong(capsys) -> None:
     assert captured.err == ""
 
 
+def test_status_prints_ok(capsys) -> None:
+    assert cli.main(["status"]) == 0
+    captured = capsys.readouterr()
+    assert captured.out == "ok\n"
+    assert captured.err == ""
+
+
 def test_publish_reports_missing_agent_artifact(tmp_path: Path, monkeypatch) -> None:
     client = FakeClient()
 
