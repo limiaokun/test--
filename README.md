@@ -111,3 +111,5 @@ uv run issue-fix-bot agent \
 - Kubernetes 和生产监控
 
 详细范围见 [MVP_SCOPE.md](MVP_SCOPE.md)。
+
+<!-- 验证用备注：@bot review e2e -->
