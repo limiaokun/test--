@@ -52,6 +52,50 @@ def test_resolve_github_token_requires_credentials() -> None:
         resolve_github_token({})
 
 
+def test_list_installed_repositories(monkeypatch) -> None:
+    from issue_fix_bot import github_app
+
+    class FakeRepo:
+        def __init__(self, full_name: str, private: bool = False) -> None:
+            self.full_name = full_name
+            self.private = private
+            self.default_branch = "main"
+            owner, name = full_name.split("/", 1)
+            self.owner = type("Owner", (), {"login": owner})()
+            self.name = name
+
+    class FakeInstallation:
+        def __init__(self, installation_id: int, repos: list[FakeRepo]) -> None:
+            self.id = installation_id
+            self._repos = repos
+
+        def get_repos(self):
+            return list(self._repos)
+
+    class FakeIntegration:
+        def __init__(self, auth) -> None:
+            self.auth = auth
+
+        def get_installations(self):
+            return [
+                FakeInstallation(10, [FakeRepo("zeta/one"), FakeRepo("alpha/two", private=True)]),
+            ]
+
+    monkeypatch.setattr(github_app, "GithubIntegration", FakeIntegration)
+    monkeypatch.setattr(
+        github_app,
+        "Auth",
+        type("Auth", (), {"AppAuth": staticmethod(lambda app_id, key: (app_id, key))}),
+    )
+
+    repos = github_app.list_installed_repositories(
+        GitHubAppCredentials(app_id=1, private_key="pem")
+    )
+    assert [item.full_name for item in repos] == ["alpha/two", "zeta/one"]
+    assert repos[0].private is True
+    assert repos[0].installation_id == 10
+
+
 def test_mint_installation_token_uses_integration(monkeypatch) -> None:
     from issue_fix_bot import github_app
 

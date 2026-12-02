@@ -2,8 +2,8 @@ import json
 import os
 from pathlib import Path
 
-from issue_fix_bot.config import load_bot_config
 from issue_fix_bot.cost import quota_exceeded_message, summarize_daily_cost
+from issue_fix_bot.fleet import load_effective_bot_config
 from issue_fix_bot.github_client import GitHubClient
 from issue_fix_bot.github_events import parse_issue_comment_event
 from issue_fix_bot.model_routing import resolve_model_candidates
@@ -63,11 +63,20 @@ def prepare_run(
         return 0
 
     try:
-        config = load_bot_config(repo_root / ".github" / "issue-fix-bot.yml")
+        effective = load_effective_bot_config(repo_root, repository=event.repository)
     except Exception as exc:
         client.post_status(issue, f"机器人配置无效，已停止运行：`{exc}`")
         _write_outputs(github_output, {"should_run": "false", "mode": event.mode})
         raise PrepareError(f"invalid bot config: {exc}") from exc
+
+    if not effective.enabled:
+        reason = effective.disabled_reason or "disabled by fleet config"
+        client.post_status(issue, f"此仓库的机器人已被 fleet 配置停用：{reason}")
+        _write_outputs(github_output, {"should_run": "false", "mode": event.mode})
+        print(f"repository disabled by fleet: {reason}")
+        return 0
+
+    config = effective.config
 
     if config.daily_cost_limit is not None:
         ledger_texts = client.list_cost_ledger_comments(repo)

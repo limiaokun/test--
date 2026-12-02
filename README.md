@@ -1,6 +1,6 @@
 # Issue Fix Bot
 
-一个面向单仓库场景的 GitHub Issue 机器人 MVP：
+一个面向 GitHub 仓库的 Issue 机器人 MVP（单仓运行；可选多仓 fleet 策略）：
 
 - `@bot fix this`：读取 Issue、修改代码、运行测试，并创建 Draft PR 供人工审查。
 - `@bot explain`：只读分析代码，把结论回复到 Issue，不改仓库、不建 PR。
@@ -114,6 +114,24 @@ max_patch_bytes: 2000000
 
 本地也可不设 `GITHUB_TOKEN`，只靠上述 App 环境变量调用 API。
 
+## 多仓库（最小版）
+
+仍按「每仓一份 Actions」运行；可选的 fleet 文件提供统一默认值与按仓覆盖：
+
+1. 参考 [`.github/issue-fix-bot.fleet.example.yml`](.github/issue-fix-bot.fleet.example.yml)，复制为 `.github/issue-fix-bot.fleet.yml`。
+2. 合并顺序：`BotConfig` 默认值 → `fleet.defaults` → 本仓 `.github/issue-fix-bot.yml` → `repositories.<owner/name>.settings`。
+3. `repositories.<name>.enabled: false` 或 `require_allowlist: true`（未列入则停用）会让 `prepare` / `prepare-ci` 直接跳过。
+
+运维命令（需 App 凭证）：
+
+```bash
+uv run issue-fix-bot repos list
+uv run issue-fix-bot repos show owner/repo
+uv run issue-fix-bot repos show owner/repo --fleet path/to/issue-fix-bot.fleet.yml
+```
+
+`repos list` 会列出 App 安装到的仓库，并对照当前 fleet 标注 `enabled` / `disabled`。这不是中央调度器：触发仍由各仓 Actions 完成。
+
 ## 手动运行 Agent
 
 ```bash
@@ -148,7 +166,7 @@ uv run issue-fix-bot agent \
 ## 不做
 
 - 自动合并或部署
-- 多仓库管理（App 鉴权已可选；统一控制面仍后置）
+- 多仓库中央调度 / Webhook 控制面（fleet 策略与 `repos` CLI 已提供最小版）
 - Web UI、用户系统、任务队列
 - 多 Agent 协作
 - Kubernetes 和生产监控

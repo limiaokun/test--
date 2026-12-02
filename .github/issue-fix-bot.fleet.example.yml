@@ -1,0 +1,15 @@
+# Copy to issue-fix-bot.fleet.yml to enable multi-repo policy overlays.
+# Merge order: BotConfig defaults < fleet.defaults < .github/issue-fix-bot.yml < repo.settings
+
+require_allowlist: false
+
+defaults:
+  daily_cost_limit: 10.0
+
+repositories:
+  owner/example-repo:
+    enabled: true
+    settings:
+      cost_limit: 2.0
+  owner/disabled-repo:
+    enabled: false

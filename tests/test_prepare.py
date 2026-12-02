@@ -203,6 +203,31 @@ def test_prepare_review_writes_context(tmp_path: Path, monkeypatch) -> None:
     assert "只读审查" in client.statuses[0]
 
 
+def test_prepare_stops_when_fleet_disables_repository(tmp_path: Path, monkeypatch) -> None:
+    from issue_fix_bot.fleet import EffectiveBotConfig
+
+    client = FakeClient("write")
+    monkeypatch.setattr(
+        prepare,
+        "load_effective_bot_config",
+        lambda repo_root, repository=None, fleet_path=None: EffectiveBotConfig(
+            config=BotConfig(),
+            enabled=False,
+            fleet_path=tmp_path / ".github" / "issue-fix-bot.fleet.yml",
+            repository=repository,
+            disabled_reason=f"{repository} is disabled in fleet config",
+        ),
+    )
+
+    result, output_path, github_output = run_prepare(tmp_path, monkeypatch, client)
+
+    assert result == 0
+    assert not output_path.exists()
+    assert "should_run=false" in github_output.read_text(encoding="utf-8")
+    assert client.base_sha_calls == 0
+    assert "fleet" in client.statuses[0]
+
+
 def test_prepare_stops_when_daily_cost_quota_exceeded(tmp_path: Path, monkeypatch) -> None:
     from datetime import UTC, datetime
 
@@ -215,10 +240,17 @@ def test_prepare_stops_when_daily_cost_quota_exceeded(tmp_path: Path, monkeypatc
         )
     )
     client = FakeClient("write", ledger_comments=[entry])
+    from issue_fix_bot.fleet import EffectiveBotConfig
+
     monkeypatch.setattr(
         prepare,
-        "load_bot_config",
-        lambda path: BotConfig(daily_cost_limit=10.0),
+        "load_effective_bot_config",
+        lambda repo_root, repository=None, fleet_path=None: EffectiveBotConfig(
+            config=BotConfig(daily_cost_limit=10.0),
+            enabled=True,
+            fleet_path=None,
+            repository=repository,
+        ),
     )
 
     result, output_path, github_output = run_prepare(tmp_path, monkeypatch, client)

@@ -251,6 +251,46 @@ def test_reply_posts_review(tmp_path: Path, monkeypatch) -> None:
     assert len(client.cost_entries) == 1
 
 
+def test_repos_show_prints_effective_config(tmp_path: Path, capsys) -> None:
+    github = tmp_path / ".github"
+    github.mkdir()
+    (github / "issue-fix-bot.yml").write_text("cost_limit: 1.25\n", encoding="utf-8")
+    (github / "issue-fix-bot.fleet.yml").write_text(
+        "defaults:\n  daily_cost_limit: 6.0\n"
+        "repositories:\n  owner/repo:\n    settings:\n      model: fleet/model\n",
+        encoding="utf-8",
+    )
+
+    result = cli.main(
+        [
+            "repos",
+            "show",
+            "owner/repo",
+            "--repo-root",
+            str(tmp_path),
+        ]
+    )
+
+    captured = capsys.readouterr()
+    assert result == 0
+    assert "enabled: True" in captured.out
+    assert "1.25" in captured.out
+    assert "fleet/model" in captured.out
+
+
+def test_repos_list_requires_app_credentials(monkeypatch, capsys) -> None:
+    monkeypatch.delenv("ISSUE_FIX_BOT_APP_ID", raising=False)
+    monkeypatch.delenv("ISSUE_FIX_BOT_APP_PRIVATE_KEY", raising=False)
+    monkeypatch.delenv("GITHUB_APP_ID", raising=False)
+    monkeypatch.delenv("GITHUB_APP_PRIVATE_KEY", raising=False)
+
+    result = cli.main(["repos", "list"])
+
+    captured = capsys.readouterr()
+    assert result == 1
+    assert "ISSUE_FIX_BOT_APP_ID" in captured.err
+
+
 def test_reply_records_cost_and_appends_footer(tmp_path: Path, monkeypatch) -> None:
     artifact_dir = tmp_path / "artifacts"
     artifact_dir.mkdir()

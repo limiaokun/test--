@@ -2,8 +2,8 @@ import json
 import os
 from pathlib import Path
 
-from issue_fix_bot.config import load_bot_config
 from issue_fix_bot.cost import summarize_daily_cost
+from issue_fix_bot.fleet import load_effective_bot_config
 from issue_fix_bot.github_client import BOT_COMMENT_MARKER, GitHubClient
 from issue_fix_bot.github_events import parse_workflow_run_event
 from issue_fix_bot.model_routing import resolve_model_candidates
@@ -50,10 +50,18 @@ def prepare_ci_run(
     repo = client.get_repo(event.repository)
 
     try:
-        config = load_bot_config(repo_root / ".github" / "issue-fix-bot.yml")
+        effective = load_effective_bot_config(repo_root, repository=event.repository)
     except Exception as exc:
         _write_outputs(github_output, {"should_run": "false", "mode": "ci_fix"})
         raise PrepareCiError(f"invalid bot config: {exc}") from exc
+
+    if not effective.enabled:
+        reason = effective.disabled_reason or "disabled by fleet config"
+        _write_outputs(github_output, {"should_run": "false", "mode": "ci_fix"})
+        print(f"repository disabled by fleet: {reason}")
+        return 0
+
+    config = effective.config
 
     if not config.ci_fix_enabled:
         _write_outputs(github_output, {"should_run": "false", "mode": "ci_fix"})

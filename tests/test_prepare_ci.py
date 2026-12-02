@@ -72,10 +72,21 @@ def write_event(tmp_path: Path, *, branch: str = "main", conclusion: str = "fail
     return path
 
 
+def _effective(config: BotConfig | None = None):
+    from issue_fix_bot.fleet import EffectiveBotConfig
+
+    return lambda repo_root, repository=None, fleet_path=None: EffectiveBotConfig(
+        config=config or BotConfig(),
+        enabled=True,
+        fleet_path=None,
+        repository=repository,
+    )
+
+
 def test_prepare_ci_writes_context(tmp_path: Path, monkeypatch) -> None:
     client = FakeClient()
     monkeypatch.setattr(prepare_ci, "GitHubClient", lambda token: client)
-    monkeypatch.setattr(prepare_ci, "load_bot_config", lambda path: BotConfig())
+    monkeypatch.setattr(prepare_ci, "load_effective_bot_config", _effective())
     event_path = write_event(tmp_path)
     output_path = tmp_path / "context.json"
     github_output = tmp_path / "out.txt"
@@ -102,7 +113,7 @@ def test_prepare_ci_writes_context(tmp_path: Path, monkeypatch) -> None:
 def test_prepare_ci_skips_bot_branch(tmp_path: Path, monkeypatch) -> None:
     client = FakeClient()
     monkeypatch.setattr(prepare_ci, "GitHubClient", lambda token: client)
-    monkeypatch.setattr(prepare_ci, "load_bot_config", lambda path: BotConfig())
+    monkeypatch.setattr(prepare_ci, "load_effective_bot_config", _effective())
     event_path = write_event(tmp_path, branch="bot/ci-abcdef1")
     output_path = tmp_path / "context.json"
     github_output = tmp_path / "out.txt"
@@ -124,7 +135,7 @@ def test_prepare_ci_skips_bot_branch(tmp_path: Path, monkeypatch) -> None:
 def test_prepare_ci_skips_when_open_pr_exists(tmp_path: Path, monkeypatch) -> None:
     client = FakeClient(existing_pr=SimpleNamespace(html_url="https://example.invalid/pull/9"))
     monkeypatch.setattr(prepare_ci, "GitHubClient", lambda token: client)
-    monkeypatch.setattr(prepare_ci, "load_bot_config", lambda path: BotConfig())
+    monkeypatch.setattr(prepare_ci, "load_effective_bot_config", _effective())
     event_path = write_event(tmp_path)
     output_path = tmp_path / "context.json"
     github_output = tmp_path / "out.txt"

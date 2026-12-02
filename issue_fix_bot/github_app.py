@@ -14,6 +14,14 @@ class GitHubAppCredentials:
     repository: str | None = None
 
 
+@dataclass(frozen=True)
+class InstalledRepository:
+    full_name: str
+    installation_id: int
+    private: bool
+    default_branch: str | None = None
+
+
 def normalize_private_key(private_key: str) -> str:
     key = private_key.strip()
     if "\\n" in key and "-----BEGIN" in key:
@@ -58,6 +66,30 @@ def mint_installation_token(credentials: GitHubAppCredentials) -> str:
         installation_id = integration.get_repo_installation(owner, name).id
     access = integration.get_access_token(installation_id)
     return access.token
+
+
+def list_installed_repositories(
+    credentials: GitHubAppCredentials,
+) -> list[InstalledRepository]:
+    """List repositories visible to the GitHub App across installations."""
+    auth = Auth.AppAuth(credentials.app_id, credentials.private_key)
+    integration = GithubIntegration(auth=auth)
+    results: list[InstalledRepository] = []
+    for installation in integration.get_installations():
+        installation_id = int(installation.id)
+        for repo in installation.get_repos():
+            full_name = getattr(repo, "full_name", None) or f"{repo.owner.login}/{repo.name}"
+            default_branch = getattr(repo, "default_branch", None)
+            results.append(
+                InstalledRepository(
+                    full_name=str(full_name),
+                    installation_id=installation_id,
+                    private=bool(getattr(repo, "private", False)),
+                    default_branch=str(default_branch) if default_branch else None,
+                )
+            )
+    results.sort(key=lambda item: item.full_name.lower())
+    return results
 
 
 def resolve_github_token(env: dict[str, str] | None = None) -> str:

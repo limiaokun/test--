@@ -239,6 +239,64 @@ def _reply(args: argparse.Namespace) -> int:
     return 0
 
 
+def _repos_list(args: argparse.Namespace) -> int:
+    from issue_fix_bot.fleet import load_effective_bot_config
+    from issue_fix_bot.github_app import list_installed_repositories, load_app_credentials_from_env
+
+    credentials = load_app_credentials_from_env()
+    if credentials is None:
+        raise RuntimeError(
+            "repos list requires ISSUE_FIX_BOT_APP_ID and ISSUE_FIX_BOT_APP_PRIVATE_KEY"
+        )
+
+    repos = list_installed_repositories(credentials)
+    if not repos:
+        print("no repositories found for this GitHub App")
+        return 0
+
+    fleet_path = Path(args.fleet) if args.fleet else None
+    repo_root = Path(args.repo_root)
+    for item in repos:
+        effective = load_effective_bot_config(
+            repo_root,
+            repository=item.full_name,
+            fleet_path=fleet_path,
+        )
+        visibility = "private" if item.private else "public"
+        state = "enabled" if effective.enabled else "disabled"
+        branch = item.default_branch or "-"
+        print(
+            f"{item.full_name}\tinstallation={item.installation_id}\t"
+            f"{visibility}\tdefault_branch={branch}\tfleet={state}"
+        )
+    return 0
+
+
+def _repos_show(args: argparse.Namespace) -> int:
+    from issue_fix_bot.fleet import load_effective_bot_config
+
+    repository = args.repository.strip()
+    if "/" not in repository:
+        raise RuntimeError("repository must be owner/name")
+    fleet_path = Path(args.fleet) if args.fleet else None
+    effective = load_effective_bot_config(
+        Path(args.repo_root),
+        repository=repository,
+        fleet_path=fleet_path,
+    )
+    print(f"repository: {repository}")
+    print(f"enabled: {effective.enabled}")
+    if effective.disabled_reason:
+        print(f"disabled_reason: {effective.disabled_reason}")
+    if effective.fleet_path is not None:
+        print(f"fleet: {effective.fleet_path}")
+    else:
+        print("fleet: (none)")
+    print("config:")
+    print(effective.config.model_dump_json(indent=2))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="issue-fix-bot")
     parser.add_argument("--version", action="version", version=__version__)
@@ -293,6 +351,37 @@ def build_parser() -> argparse.ArgumentParser:
     reply_parser.add_argument("--context", required=True)
     reply_parser.add_argument("--artifact-dir", required=True)
     reply_parser.set_defaults(func=_reply)
+
+    repos_parser = subparsers.add_parser(
+        "repos",
+        help="inspect GitHub App installations and effective fleet config",
+    )
+    repos_sub = repos_parser.add_subparsers(dest="repos_command", required=True)
+
+    repos_list_parser = repos_sub.add_parser(
+        "list",
+        help="list repositories installed for the GitHub App",
+    )
+    repos_list_parser.add_argument("--repo-root", default=".")
+    repos_list_parser.add_argument(
+        "--fleet",
+        default=None,
+        help="optional path to issue-fix-bot.fleet.yml",
+    )
+    repos_list_parser.set_defaults(func=_repos_list)
+
+    repos_show_parser = repos_sub.add_parser(
+        "show",
+        help="show merged effective bot config for one repository",
+    )
+    repos_show_parser.add_argument("repository", help="owner/name")
+    repos_show_parser.add_argument("--repo-root", default=".")
+    repos_show_parser.add_argument(
+        "--fleet",
+        default=None,
+        help="optional path to issue-fix-bot.fleet.yml",
+    )
+    repos_show_parser.set_defaults(func=_repos_show)
     return parser
 
 

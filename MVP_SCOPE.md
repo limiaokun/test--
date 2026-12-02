@@ -10,7 +10,7 @@
 4. 机器人推送分支并创建 Draft Pull Request。
 5. 维护者审查 PR 后决定是否合并。
 
-当前能力：**一个仓库、GitHub Actions 触发、多模式命令、可选多模型 failover、Docker 沙箱**。
+当前能力：**每仓 Actions 触发、多模式命令、可选多模型 failover、Docker 沙箱、可选 GitHub App、最小多仓 fleet 策略**。
 
 ---
 
@@ -125,7 +125,7 @@
 
 ### 3.3 多仓库与多租户
 
-- 不做多仓库统一管理。
+- 不做多仓库中央调度器 / 统一触发控制面（fleet 配置与 `repos` CLI 除外）。
 - 不做组织级权限系统。
 - 不做用户注册和登录。
 - 不做 Web 控制台。
@@ -225,10 +225,11 @@
 - [x] `@bot status` CLI 子命令（演示 Issue #3）。
 - [x] 文档/分支收尾：清理过期 `bot/**` 分支、本地代理说明。
 - [x] GitHub App 可选鉴权（installation token + Actions 回退 `GITHUB_TOKEN`）。
+- [x] 多仓库最小版：`issue-fix-bot.fleet.yml` 默认值/按仓覆盖 + `repos list|show`。
 
 ### 中线候选
 
-- 多仓库管理（统一配置/配额/触发；建议在已安装 App 的仓库上扩展）。
+- 多仓库中央调度（跨仓统一触发/配额仪表；在 App + fleet 之上扩展）。
 - 将触发从 Actions `issue_comment` 迁到 App Webhook（可选，非必须）。
 
 ### 长线候选

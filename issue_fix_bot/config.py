@@ -98,10 +98,18 @@ class BotConfig(BaseModel):
         return value
 
 
-def load_bot_config(path: Path) -> BotConfig:
+def load_bot_config_data(path: Path) -> dict:
+    """Load raw YAML mapping for layered merges; missing file yields {}."""
     if not path.exists():
-        return BotConfig()
+        return {}
     data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     if not isinstance(data, dict):
         raise ValueError(f"config must be a YAML mapping: {path}")
-    return BotConfig.model_validate(data)
+    # Validate against BotConfig while preserving only declared keys for merges.
+    BotConfig.model_validate(data)
+    return data
+
+
+def load_bot_config(path: Path) -> BotConfig:
+    data = load_bot_config_data(path)
+    return BotConfig.model_validate(data) if data else BotConfig()
