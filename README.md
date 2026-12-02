@@ -39,6 +39,11 @@ uv run pytest
 
 ```yaml
 model: deepseek/deepseek-flash
+fallback_models:
+  - deepseek/deepseek-chat
+mode_models:
+  explain: deepseek/deepseek-flash
+  review: deepseek/deepseek-flash
 test_command: uv run pytest
 allowed_paths:
   - "src/**"
@@ -59,7 +64,9 @@ sandbox_network: bridge
 max_patch_bytes: 2000000
 ```
 
-`cost_limit` 限制单次 Agent 运行成本；`daily_cost_limit` 限制近 24 小时累计成本（设为 `null` 可关闭）。每次运行结束后会把成本写入仓库内的 `[issue-fix-bot] cost ledger` Issue，并在 Issue 评论 / Draft PR 中展示本次费用。
+`model` 是默认主模型；`mode_models` 可为 `fix` / `explain` / `review` / `ci_fix` 单独指定主模型；`fallback_models` 在限流、超时、连接类错误时按顺序切换。CLI `--model` 会插到候选链最前。
+
+`cost_limit` 限制单次 Agent 运行成本；`daily_cost_limit` 限制近 24 小时累计成本（设为 `null` 可关闭）。每次运行结束后会把成本写入仓库内的 `[issue-fix-bot] cost ledger` Issue，并在 Issue 评论 / Draft PR 中展示本次费用与实际模型。
 
 `sandbox` 控制 Agent shell 隔离：`auto` 在 Linux + Docker 可用时使用容器，否则回退本地；`local` 强制本机；`docker` 强制容器（需预先构建 `sandbox_image`）。容器内只挂载仓库目录，不转发密钥环境变量，并拦截 `sudo` / `docker` / 管道执行远程脚本等危险命令。
 
@@ -87,6 +94,7 @@ uv run issue-fix-bot agent \
 - `agent-result.json`：Agent、测试和改动文件摘要
 - `cost-report.json`：本次成本与配额摘要
 - `sandbox-report.json`：实际使用的沙箱模式
+- `model-report.json`：选用模型与 failover 记录
 - `agent-log.json`：脱敏后的 Agent 轨迹
 
 补丁生成时会自动排除 `__pycache__`、`.pytest_cache`、`.ruff_cache`、构建产物和本地运行目录，避免测试产生的文件进入 PR。

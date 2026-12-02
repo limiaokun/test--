@@ -6,6 +6,7 @@ from issue_fix_bot.config import load_bot_config
 from issue_fix_bot.cost import summarize_daily_cost
 from issue_fix_bot.github_client import BOT_COMMENT_MARKER, GitHubClient
 from issue_fix_bot.github_events import parse_workflow_run_event
+from issue_fix_bot.model_routing import resolve_model_candidates
 from issue_fix_bot.models import RunContext
 from issue_fix_bot.naming import branch_for_ci
 
@@ -125,12 +126,8 @@ def prepare_ci_run(
             body=_truncate(issue_body, config.max_comment_chars),
         )
 
-    model_name = (
-        model_override
-        or config.model
-        or os.getenv("ISSUE_FIX_BOT_MODEL")
-        or "deepseek/deepseek-flash"
-    )
+    model_candidates = resolve_model_candidates(config, "ci_fix", override=model_override)
+    model_name = model_candidates[0]
     bot_run_url = None
     if os.getenv("GITHUB_RUN_ID"):
         bot_run_url = (
@@ -149,6 +146,7 @@ def prepare_ci_run(
         triggered_by=event.actor,
         trigger_comment_id=0,
         model_name=model_name,
+        model_candidates=model_candidates,
         mode="ci_fix",
         branch_name=branch,
         run_url=bot_run_url,

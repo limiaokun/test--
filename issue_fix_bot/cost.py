@@ -23,6 +23,7 @@ class CostInfo(BaseModel):
     daily_cost_limit: float | None = None
     api_calls: int = 0
     model_name: str = ""
+    attempted_models: list[str] = Field(default_factory=list)
     mode: str = ""
     recorded_at: str | None = None
 
@@ -57,6 +58,10 @@ def format_cost_lines(cost: CostInfo | None, *, daily: DailyCostSummary | None =
         f"- 本次成本：`{format_usd(cost.cost_usd)}`",
         f"- API 调用：`{cost.api_calls}`",
     ]
+    if cost.model_name:
+        lines.append(f"- 模型：`{cost.model_name}`")
+    if len(cost.attempted_models) > 1:
+        lines.append(f"- 尝试模型：`{' → '.join(cost.attempted_models)}`")
     if cost.cost_limit is not None:
         lines.append(f"- 单次上限：`{format_usd(cost.cost_limit)}`")
     if daily is not None and daily.limit_usd is not None:

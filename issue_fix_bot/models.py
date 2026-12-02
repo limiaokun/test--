@@ -43,6 +43,7 @@ class RunContext(BaseModel):
     triggered_by: str
     trigger_comment_id: int
     model_name: str
+    model_candidates: list[str] = []
     mode: Literal["fix", "explain", "ci_fix", "review"] = "fix"
     branch_name: str | None = None
     run_url: str | None = None
@@ -69,6 +70,8 @@ class AgentResult(BaseModel):
     test: TestResult
     cost: CostInfo | None = None
     sandbox: Literal["local", "docker"] = "local"
+    model_name: str = ""
+    attempted_models: list[str] = []
     error: str | None = None
 
 

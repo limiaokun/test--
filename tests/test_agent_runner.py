@@ -190,6 +190,63 @@ def test_run_agent_explain_mode_fails_when_tree_is_dirty(tmp_path: Path, monkeyp
     assert result.patch_file is None
 
 
+def test_run_agent_failsover_to_next_model(tmp_path: Path, monkeypatch) -> None:
+    repo = init_repo(tmp_path)
+    python_exe = sys.executable.replace("\\", "/")
+    context = make_context(repo, python_exe)
+    context.mode = "explain"
+    context.model_name = "primary/model"
+    context.model_candidates = ["primary/model", "fallback/model"]
+    context.config.sandbox = "local"
+
+    class BoomModel:
+        def __init__(self, **kwargs) -> None:
+            self.kwargs = kwargs
+            self.cost = 0.01
+            self.n_calls = 1
+
+    class OkModel:
+        def __init__(self, **kwargs) -> None:
+            self.kwargs = kwargs
+
+    created: list[str] = []
+
+    def fake_litellm(**kwargs):
+        name = kwargs["model_name"]
+        created.append(name)
+        if name == "primary/model":
+            return BoomModel(**kwargs)
+        return OkModel(**kwargs)
+
+    class BoomAgent:
+        def __init__(self, model, *args, **kwargs) -> None:
+            self.model = model
+            self.cost = 0.01 if isinstance(model, BoomModel) else 0.02
+            self.n_calls = 1 if isinstance(model, BoomModel) else 2
+
+        def run(self, task: str):
+            if isinstance(self.model, BoomModel):
+                raise ConnectionError("connection reset by peer")
+            return {
+                "exit_status": "Submitted",
+                "submission": "ok after failover",
+            }
+
+    monkeypatch.setattr(agent_runner, "LitellmModel", fake_litellm)
+    monkeypatch.setattr(agent_runner, "DefaultAgent", BoomAgent)
+    output_dir = tmp_path / "output"
+
+    result = agent_runner.run_agent(context, repo, output_dir)
+
+    assert result.status == "success"
+    assert created == ["primary/model", "fallback/model"]
+    assert result.model_name == "fallback/model"
+    assert result.attempted_models == ["primary/model", "fallback/model"]
+    assert result.cost is not None
+    assert result.cost.attempted_models == ["primary/model", "fallback/model"]
+    assert (output_dir / "model-report.json").exists()
+
+
 def test_recover_submission_from_reasoning_log(tmp_path: Path) -> None:
     log_path = tmp_path / "agent-log.json"
     review = "This is a sufficiently long review body for recovery."

@@ -5,10 +5,23 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
+class ModeModels(BaseModel):
+    """Optional per-mode primary model overrides."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    fix: str | None = None
+    explain: str | None = None
+    review: str | None = None
+    ci_fix: str | None = None
+
+
 class BotConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     model: str | None = None
+    fallback_models: list[str] = Field(default_factory=list)
+    mode_models: ModeModels = Field(default_factory=ModeModels)
     test_command: str | None = None
     allowed_paths: list[str] = Field(default_factory=lambda: ["**"])
     forbidden_paths: list[str] = Field(
@@ -62,6 +75,13 @@ class BotConfig(BaseModel):
         if not cleaned:
             raise ValueError("sandbox_image must not be blank")
         return cleaned
+
+    @field_validator("fallback_models")
+    @classmethod
+    def fallback_models_must_not_contain_empty_values(cls, value: list[str]) -> list[str]:
+        if any(not str(item).strip() for item in value):
+            raise ValueError("fallback_models cannot contain empty values")
+        return [item.strip() for item in value]
 
     @field_validator("allowed_paths")
     @classmethod

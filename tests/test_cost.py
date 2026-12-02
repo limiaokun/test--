@@ -55,13 +55,22 @@ def test_summarize_daily_cost_filters_old_entries() -> None:
 
 
 def test_format_cost_lines_includes_daily_summary() -> None:
-    cost = CostInfo(cost_usd=0.25, cost_limit=3.0, api_calls=2, mode="fix")
+    cost = CostInfo(
+        cost_usd=0.25,
+        cost_limit=3.0,
+        api_calls=2,
+        mode="fix",
+        model_name="deepseek/deepseek-chat",
+        attempted_models=["deepseek/deepseek-flash", "deepseek/deepseek-chat"],
+    )
     lines = format_cost_lines(
         cost,
         daily=summarize_daily_cost([], daily_limit=10.0),
     )
     assert "- 本次成本：`$0.2500`" in lines
     assert "- API 调用：`2`" in lines
+    assert "- 模型：`deepseek/deepseek-chat`" in lines
+    assert "- 尝试模型：`deepseek/deepseek-flash → deepseek/deepseek-chat`" in lines
     assert "- 单次上限：`$3.0000`" in lines
     assert "- 今日累计：`$0.0000` / 上限 `$10.0000`" in lines
 

@@ -10,7 +10,7 @@
 4. 机器人推送分支并创建 Draft Pull Request。
 5. 维护者审查 PR 后决定是否合并。
 
-第一版聚焦于：**一个仓库、一种语言、一个模型、一个明确触发命令**。
+当前能力：**一个仓库、GitHub Actions 触发、多模式命令、可选多模型 failover、Docker 沙箱**。
 
 ---
 
@@ -19,7 +19,7 @@
 ### 2.1 触发方式
 
 - 使用 GitHub Actions 监听 `issue_comment` 事件。
-- 当评论包含 `@bot fix this` 或 `@bot explain` 时触发。
+- 当评论包含 `@bot fix this`、`@bot explain` 或（PR 上）`@bot review` 时触发；CI 失败可由独立工作流触发 `ci_fix`。
 - 仅允许具有仓库写权限的用户触发。
 - 忽略机器人自己发布的评论，避免循环触发。
 
@@ -112,7 +112,7 @@
 - 不自动处理所有新 Issue。
 - 不自动回复所有 Issue。
 - 不支持任意自然语言命令。
-- 第一版支持 `@bot fix this` 与 `@bot explain`。
+- 当前支持 `@bot fix this`、`@bot explain`、`@bot review` 与 CI 自动修复；不支持任意自然语言命令。
 - 不支持 Issue 创建后立即自动触发。
 
 ### 3.2 代码合并与发布
@@ -202,7 +202,7 @@
 | Git 操作 | subprocess + git |
 | Agent 核心 | mini-swe-agent |
 | 模型接入 | LiteLLM |
-| 模型数量 | 第一版仅一个 |
+| 模型数量 | 主模型 + 可选 fallback / 按模式覆盖 |
 | 本地沙箱 | Docker |
 | 测试 | pytest + ruff |
 | 状态存储 | GitHub Issue 评论、Label、分支 |
@@ -211,15 +211,30 @@
 
 ## 7. 后续候选功能
 
-以下功能仅在 MVP 验证成功后考虑：
+### 已完成
 
 - [x] `@bot explain`：只读分析并回复 Issue。
 - [x] CI 失败自动修复。
-- 多模型自动切换。
-- 多仓库管理。
-- GitHub App。
-- 任务队列。
-- Web 控制台。
 - [x] 更完善的沙箱隔离。
 - [x] PR 自动审查（`@bot review`）。
 - [x] 成本统计和配额管理。
+- [x] 多模型自动切换（`fallback_models` / `mode_models`）。
+
+### 短线可选项
+
+- `@bot status` CLI 子命令（演示 Issue #3）。
+- 文档/分支收尾：清理过期 `bot/**` 分支、本地代理说明。
+
+### 中线候选
+
+- GitHub App（多仓安装、权限与审计更正规）。
+- 多仓库管理（建议先有 GitHub App）。
+
+### 长线候选
+
+- 任务队列（并发削峰、重试）。
+- Web 控制台 / 可视化仪表盘。
+
+### 明确后置（见「本期不做」）
+
+- 自动合并/部署、多 Agent、向量记忆、K8s/生产监控、完整提示注入检测、VM 级沙箱。

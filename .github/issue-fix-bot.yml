@@ -1,4 +1,9 @@
 model: deepseek/deepseek-flash
+fallback_models:
+  - deepseek/deepseek-chat
+mode_models:
+  explain: deepseek/deepseek-flash
+  review: deepseek/deepseek-flash
 test_command: uv run pytest
 allowed_paths:
   - "issue_fix_bot/**"

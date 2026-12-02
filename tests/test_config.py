@@ -24,6 +24,26 @@ def test_allows_disabling_daily_cost_limit(tmp_path: Path) -> None:
     assert config.daily_cost_limit is None
 
 
+def test_loads_fallback_and_mode_models(tmp_path: Path) -> None:
+    path = tmp_path / "bot.yml"
+    path.write_text(
+        "model: deepseek/deepseek-flash\n"
+        "fallback_models:\n"
+        "  - deepseek/deepseek-chat\n"
+        "mode_models:\n"
+        "  explain: deepseek/deepseek-chat\n",
+        encoding="utf-8",
+    )
+    config = load_bot_config(path)
+    assert config.fallback_models == ["deepseek/deepseek-chat"]
+    assert config.mode_models.explain == "deepseek/deepseek-chat"
+
+
+def test_rejects_empty_fallback_models() -> None:
+    with pytest.raises(ValidationError):
+        BotConfig(fallback_models=[""])
+
+
 def test_loads_yaml_config(tmp_path: Path) -> None:
     path = tmp_path / "bot.yml"
     path.write_text(

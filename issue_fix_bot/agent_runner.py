@@ -7,6 +7,7 @@ from minisweagent.agents.default import DefaultAgent
 from minisweagent.models.litellm_model import LitellmModel
 
 from issue_fix_bot.cost import CostInfo
+from issue_fix_bot.model_routing import is_retryable_model_error
 from issue_fix_bot.models import AgentResult, RunContext, TestResult
 from issue_fix_bot.patch import generate_patch, redact_secrets
 from issue_fix_bot.process import get_secret_values, run_process, sanitize_text
@@ -90,53 +91,116 @@ def _git_status_porcelain(repo_dir: Path) -> str:
     return completed.stdout.strip()
 
 
+def _reset_repo_for_retry(repo_dir: Path) -> None:
+    subprocess.run(
+        ["git", "reset", "--hard", "HEAD"],
+        cwd=repo_dir,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    subprocess.run(
+        [
+            "git",
+            "clean",
+            "-fd",
+            "-e",
+            ".venv",
+            "-e",
+            ".issue-fix-bot",
+            "-e",
+            ".env",
+        ],
+        cwd=repo_dir,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+
+def _system_template_for(mode: str) -> str:
+    if mode == "review":
+        return REVIEW_SYSTEM_TEMPLATE
+    if mode == "explain":
+        return EXPLAIN_SYSTEM_TEMPLATE
+    return SYSTEM_TEMPLATE
+
+
 def run_agent(context: RunContext, repo_dir: Path, output_dir: Path) -> AgentResult:
     output_dir.mkdir(parents=True, exist_ok=True)
     raw_log_path = output_dir / "agent-log.raw.json"
     log_path = output_dir / "agent-log.json"
     patch_path = output_dir / "changes.patch"
     readonly_mode = context.mode in {"explain", "review"}
-    if context.mode == "review":
-        system_template = REVIEW_SYSTEM_TEMPLATE
-    elif context.mode == "explain":
-        system_template = EXPLAIN_SYSTEM_TEMPLATE
-    else:
-        system_template = SYSTEM_TEMPLATE
+    system_template = _system_template_for(context.mode)
 
-    model = LitellmModel(
-        model_name=context.model_name,
-        model_kwargs={"drop_params": True},
-        cost_tracking="ignore_errors",
-    )
+    candidates = list(context.model_candidates) or [context.model_name]
     environment, sandbox_mode = create_environment(context.config, repo_dir)
-    agent = DefaultAgent(
-        model,
-        environment,
-        system_template=system_template,
-        instance_template=INSTANCE_TEMPLATE,
-        step_limit=context.config.max_steps,
-        cost_limit=context.config.cost_limit,
-        wall_time_limit_seconds=context.config.timeout_seconds,
-        output_path=raw_log_path,
-    )
 
     outcome: dict = {}
     error: str | None = None
+    attempted: list[str] = []
+    total_cost = 0.0
+    total_calls = 0
+    used_model = candidates[0]
+    switch_notes: list[str] = []
+
     try:
-        outcome = agent.run(build_task(context))
-    except Exception as exc:
-        error = f"{type(exc).__name__}: {exc}"
+        for index, model_name in enumerate(candidates):
+            attempted.append(model_name)
+            used_model = model_name
+            if index > 0:
+                with contextlib.suppress(Exception):
+                    _reset_repo_for_retry(repo_dir)
+                if raw_log_path.exists():
+                    raw_log_path.unlink()
+
+            model = LitellmModel(
+                model_name=model_name,
+                model_kwargs={"drop_params": True},
+                cost_tracking="ignore_errors",
+            )
+            agent = DefaultAgent(
+                model,
+                environment,
+                system_template=system_template,
+                instance_template=INSTANCE_TEMPLATE,
+                step_limit=context.config.max_steps,
+                cost_limit=context.config.cost_limit,
+                wall_time_limit_seconds=context.config.timeout_seconds,
+                output_path=raw_log_path,
+            )
+
+            outcome = {}
+            error = None
+            try:
+                outcome = agent.run(build_task(context))
+            except Exception as exc:
+                error = f"{type(exc).__name__}: {exc}"
+                total_cost += float(getattr(agent, "cost", 0.0) or 0.0)
+                total_calls += int(getattr(agent, "n_calls", 0) or 0)
+                if index + 1 < len(candidates) and is_retryable_model_error(exc):
+                    note = f"{model_name} failed ({type(exc).__name__}); switching"
+                    switch_notes.append(note)
+                    print(f"model failover: {note}")
+                    continue
+                break
+
+            total_cost += float(getattr(agent, "cost", 0.0) or 0.0)
+            total_calls += int(getattr(agent, "n_calls", 0) or 0)
+            break
     finally:
         with contextlib.suppress(Exception):
             environment.cleanup()
         _save_sanitized_log(raw_log_path, log_path)
 
     cost_info = CostInfo(
-        cost_usd=float(getattr(agent, "cost", 0.0) or 0.0),
+        cost_usd=total_cost,
         cost_limit=context.config.cost_limit,
         daily_cost_limit=context.config.daily_cost_limit,
-        api_calls=int(getattr(agent, "n_calls", 0) or 0),
-        model_name=context.model_name,
+        api_calls=total_calls,
+        model_name=used_model,
+        attempted_models=attempted,
         mode=context.mode,
     )
 
@@ -182,6 +246,12 @@ def run_agent(context: RunContext, repo_dir: Path, output_dir: Path) -> AgentRes
         if error is None and test_result.status == "failed":
             error = "configured test command failed"
 
+    if switch_notes and error is None:
+        # Keep a breadcrumb in submission metadata via cost lines / attempted_models.
+        pass
+    elif switch_notes and error:
+        error = f"{error} | failover: {'; '.join(switch_notes)}"
+
     result = AgentResult(
         status="failed" if error else "success",
         exit_status=str(outcome.get("exit_status", "")),
@@ -191,6 +261,8 @@ def run_agent(context: RunContext, repo_dir: Path, output_dir: Path) -> AgentRes
         test=test_result,
         cost=cost_info,
         sandbox=sandbox_mode,
+        model_name=used_model,
+        attempted_models=attempted,
         error=sanitize_text(error) if error else None,
     )
     (output_dir / "agent-result.json").write_text(
@@ -206,6 +278,18 @@ def run_agent(context: RunContext, repo_dir: Path, output_dir: Path) -> AgentRes
                 "requested": context.config.sandbox,
                 "image": context.config.sandbox_image if sandbox_mode == "docker" else None,
                 "network": context.config.sandbox_network if sandbox_mode == "docker" else None,
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    (output_dir / "model-report.json").write_text(
+        json.dumps(
+            {
+                "selected": used_model,
+                "candidates": candidates,
+                "attempted": attempted,
+                "failover_notes": switch_notes,
             },
             indent=2,
         ),

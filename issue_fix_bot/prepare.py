@@ -6,6 +6,7 @@ from issue_fix_bot.config import load_bot_config
 from issue_fix_bot.cost import quota_exceeded_message, summarize_daily_cost
 from issue_fix_bot.github_client import GitHubClient
 from issue_fix_bot.github_events import parse_issue_comment_event
+from issue_fix_bot.model_routing import resolve_model_candidates
 from issue_fix_bot.models import RunContext
 from issue_fix_bot.naming import branch_for_issue
 from issue_fix_bot.permissions import has_write_permission
@@ -105,12 +106,8 @@ def prepare_run(
     else:
         base_sha = client.get_base_sha(repo, event.base_branch)
 
-    model_name = (
-        model_override
-        or config.model
-        or os.getenv("ISSUE_FIX_BOT_MODEL")
-        or "deepseek/deepseek-flash"
-    )
+    model_candidates = resolve_model_candidates(config, event.mode, override=model_override)
+    model_name = model_candidates[0]
     comments = client.get_issue_comments(issue)
     run_url = None
     if os.getenv("GITHUB_RUN_ID"):
@@ -130,6 +127,7 @@ def prepare_run(
         triggered_by=event.commenter,
         trigger_comment_id=event.comment_id,
         model_name=model_name,
+        model_candidates=model_candidates,
         mode=event.mode,
         run_url=run_url,
         review_diff=_truncate(review_diff, config.max_comment_chars) if review_diff else None,
