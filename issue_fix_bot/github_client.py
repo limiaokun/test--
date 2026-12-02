@@ -96,6 +96,20 @@ class GitHubClient:
     def post_status(self, issue: Issue, message: str) -> None:
         issue.create_comment(f"{BOT_COMMENT_MARKER}\n{message}")
 
+    def has_trigger_marker(self, issue: Issue, comment_id: int) -> bool:
+        marker = f"{BOT_COMMENT_MARKER}:trigger:{comment_id}"
+        return any(marker in (comment.body or "") for comment in issue.get_comments())
+
+    def create_repository_dispatch(
+        self,
+        repo: Repository,
+        *,
+        event_type: str,
+        client_payload: dict | None = None,
+    ) -> None:
+        # PyGithub's create_repository_dispatch expects a Mapping for client_payload.
+        repo.create_repository_dispatch(event_type, client_payload or {})
+
     def ensure_cost_ledger_issue(self, repo: Repository) -> Issue:
         query = f'repo:{repo.full_name} is:issue "{COST_LEDGER_TITLE}" in:title'
         try:

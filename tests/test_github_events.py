@@ -6,6 +6,7 @@ from issue_fix_bot.github_events import (
     EXPLAIN_TRIGGER,
     REVIEW_TRIGGER,
     detect_bot_mode,
+    normalize_issue_comment_payload,
     parse_issue_comment_event,
 )
 
@@ -101,3 +102,12 @@ def test_ignores_comments_without_trigger() -> None:
     payload = copy.deepcopy(event_payload())
     payload["comment"]["body"] = "Thanks for the report"
     assert parse_issue_comment_event(payload) is None
+
+
+def test_normalize_unwraps_repository_dispatch_client_payload() -> None:
+    inner = event_payload()
+    wrapped = {"action": "issue-fix-bot", "client_payload": inner}
+    assert normalize_issue_comment_payload(wrapped) == inner
+    event = parse_issue_comment_event(wrapped)
+    assert event is not None
+    assert event.mode == "fix"

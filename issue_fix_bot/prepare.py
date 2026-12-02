@@ -4,7 +4,7 @@ from pathlib import Path
 
 from issue_fix_bot.cost import quota_exceeded_message, summarize_daily_cost
 from issue_fix_bot.fleet import load_effective_bot_config
-from issue_fix_bot.github_client import GitHubClient
+from issue_fix_bot.github_client import BOT_COMMENT_MARKER, GitHubClient
 from issue_fix_bot.github_events import parse_issue_comment_event
 from issue_fix_bot.model_routing import resolve_model_candidates
 from issue_fix_bot.models import RunContext
@@ -60,6 +60,12 @@ def prepare_run(
         )
         _write_outputs(github_output, {"should_run": "false", "mode": event.mode})
         print("commenter does not have write permission")
+        return 0
+
+    trigger_marker = f"{BOT_COMMENT_MARKER}:trigger:{event.comment_id}"
+    if client.has_trigger_marker(issue, event.comment_id):
+        _write_outputs(github_output, {"should_run": "false", "mode": event.mode})
+        print(f"trigger comment {event.comment_id} already accepted")
         return 0
 
     try:
@@ -165,7 +171,7 @@ def prepare_run(
             "Agent 将在只读作业中分析代码、实施修改并运行测试。"
             f"请勿重复触发。{run_link}"
         )
-    client.post_status(issue, accepted)
+    client.post_status(issue, f"{trigger_marker}\n{accepted}")
     _write_outputs(
         github_output,
         {

@@ -132,6 +132,26 @@ uv run issue-fix-bot repos show owner/repo --fleet path/to/issue-fix-bot.fleet.y
 
 `repos list` 会列出 App 安装到的仓库，并对照当前 fleet 标注 `enabled` / `disabled`。这不是中央调度器：触发仍由各仓 Actions 完成。
 
+## App Webhook（可选）
+
+默认仍可用 Actions 的 `issue_comment` 触发。若已配置 GitHub App，也可把 App Webhook 指到中继服务：校验签名后发起 `repository_dispatch`（`issue-fix-bot`），由同一条 `Issue Fix Bot` 工作流接手。`prepare` 会按评论 ID 去重，避免 webhook 与 `issue_comment` 双触发。
+
+1. 在 GitHub App 设置 Webhook URL（例如 `https://<host>/webhook`）与 Secret。
+2. 订阅 `Issue comment` 事件（建议同时保留 `Ping`）。
+3. 在中继环境设置：
+   - `ISSUE_FIX_BOT_WEBHOOK_SECRET`（与 App Webhook Secret 一致）
+   - App 凭证或 `GITHUB_TOKEN`（需能对该仓 `repository_dispatch`）
+4. 启动中继：
+
+```bash
+uv run issue-fix-bot webhook serve --host 0.0.0.0 --port 8787
+# 或离线校验：
+uv run issue-fix-bot webhook verify --body body.json --signature "sha256=..." --secret "$SECRET"
+uv run issue-fix-bot webhook handle --body body.json --signature "sha256=..." --event issue_comment --dry-run
+```
+
+本地可用 ngrok 等把 `8787` 暴露为 HTTPS。`--dry-run` 只解析不调度。
+
 ## 手动运行 Agent
 
 ```bash
@@ -166,7 +186,7 @@ uv run issue-fix-bot agent \
 ## 不做
 
 - 自动合并或部署
-- 多仓库中央调度 / Webhook 控制面（fleet 策略与 `repos` CLI 已提供最小版）
+- 多仓库中央调度 / 托管式 Webhook SaaS（fleet + 本地/自建 `webhook serve` 已提供最小版）
 - Web UI、用户系统、任务队列
 - 多 Agent 协作
 - Kubernetes 和生产监控

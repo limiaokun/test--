@@ -3,11 +3,13 @@ name: Issue Fix Bot
 on:
   issue_comment:
     types: [created]
+  repository_dispatch:
+    types: [issue-fix-bot]
 
 permissions: {}
 
 concurrency:
-  group: issue-bot-${{ github.event.issue.number }}
+  group: issue-bot-${{ github.event.issue.number || github.event.client_payload.issue.number || github.run_id }}
   cancel-in-progress: false
 
 jobs:

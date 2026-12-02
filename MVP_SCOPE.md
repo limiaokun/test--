@@ -10,7 +10,7 @@
 4. 机器人推送分支并创建 Draft Pull Request。
 5. 维护者审查 PR 后决定是否合并。
 
-当前能力：**每仓 Actions 触发、多模式命令、可选多模型 failover、Docker 沙箱、可选 GitHub App、最小多仓 fleet 策略**。
+当前能力：**每仓 Actions 触发、可选 App Webhook 中继、多模式命令、可选多模型 failover、Docker 沙箱、可选 GitHub App、最小多仓 fleet 策略**。
 
 ---
 
@@ -18,7 +18,7 @@
 
 ### 2.1 触发方式
 
-- 使用 GitHub Actions 监听 `issue_comment` 事件。
+- 使用 GitHub Actions 监听 `issue_comment` 事件；可选经 App Webhook 校验后 `repository_dispatch` 触发同一流水线。
 - 当评论包含 `@bot fix this`、`@bot explain` 或（PR 上）`@bot review` 时触发；CI 失败可由独立工作流触发 `ci_fix`。
 - 仅允许具有仓库写权限的用户触发。
 - 忽略机器人自己发布的评论，避免循环触发。
@@ -226,11 +226,11 @@
 - [x] 文档/分支收尾：清理过期 `bot/**` 分支、本地代理说明。
 - [x] GitHub App 可选鉴权（installation token + Actions 回退 `GITHUB_TOKEN`）。
 - [x] 多仓库最小版：`issue-fix-bot.fleet.yml` 默认值/按仓覆盖 + `repos list|show`。
+- [x] App Webhook 最小版：签名校验 + `webhook serve|handle` → `repository_dispatch` + 评论去重。
 
 ### 中线候选
 
-- 多仓库中央调度（跨仓统一触发/配额仪表；在 App + fleet 之上扩展）。
-- 将触发从 Actions `issue_comment` 迁到 App Webhook（可选，非必须）。
+- 多仓库中央调度（跨仓统一触发/配额仪表；在 App + fleet + webhook 之上扩展）。
 
 ### 长线候选
 

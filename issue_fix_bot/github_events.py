@@ -31,9 +31,26 @@ def _mode_from_trigger(trigger: str) -> BotMode:
     return "fix"
 
 
+def normalize_issue_comment_payload(payload: dict) -> dict:
+    """Accept native issue_comment or repository_dispatch client_payload wrappers."""
+    if not isinstance(payload, dict):
+        return {}
+    if payload.get("action") and payload.get("comment") and payload.get("issue"):
+        return payload
+    client_payload = payload.get("client_payload")
+    if isinstance(client_payload, dict):
+        if client_payload.get("action") and client_payload.get("comment"):
+            return client_payload
+        nested = client_payload.get("issue_comment")
+        if isinstance(nested, dict):
+            return nested
+    return payload
+
+
 def parse_issue_comment_event(
     payload: dict, trigger: str | None = None
 ) -> IssueCommentEvent | None:
+    payload = normalize_issue_comment_payload(payload)
     if payload.get("action") != "created":
         return None
 

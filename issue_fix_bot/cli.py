@@ -239,6 +239,114 @@ def _reply(args: argparse.Namespace) -> int:
     return 0
 
 
+def _webhook_verify(args: argparse.Namespace) -> int:
+    from issue_fix_bot.webhook import load_webhook_secret, verify_signature
+
+    secret = args.secret or load_webhook_secret()
+    if not secret:
+        raise RuntimeError(
+            "webhook secret required via --secret or ISSUE_FIX_BOT_WEBHOOK_SECRET"
+        )
+    body = Path(args.body).read_bytes() if args.body else sys.stdin.buffer.read()
+    signature = args.signature
+    if args.signature_file:
+        signature = Path(args.signature_file).read_text(encoding="utf-8").strip()
+    ok = verify_signature(secret=secret, body=body, signature_header=signature)
+    print("valid" if ok else "invalid")
+    return 0 if ok else 1
+
+
+def _webhook_handle(args: argparse.Namespace) -> int:
+    import json
+
+    from issue_fix_bot.webhook import (
+        WEBHOOK_DISPATCH_EVENT,
+        handle_webhook_delivery,
+        load_webhook_secret,
+    )
+
+    secret = args.secret or load_webhook_secret()
+    if not secret:
+        raise RuntimeError(
+            "webhook secret required via --secret or ISSUE_FIX_BOT_WEBHOOK_SECRET"
+        )
+    body = Path(args.body).read_bytes()
+    headers = {
+        "X-Hub-Signature-256": args.signature,
+        "X-GitHub-Event": args.event,
+        "X-GitHub-Delivery": args.delivery or "local",
+    }
+    decision = handle_webhook_delivery(secret=secret, body=body, headers=headers)
+    print(
+        json.dumps(
+            {
+                "should_dispatch": decision.should_dispatch,
+                "reason": decision.reason,
+                "repository": decision.repository,
+                "delivery_id": decision.delivery_id,
+            },
+            indent=2,
+        )
+    )
+    if not decision.should_dispatch or args.dry_run:
+        return 0
+    if not decision.repository or decision.client_payload is None:
+        raise RuntimeError("dispatch requested but repository/payload missing")
+    client = GitHubClient(_token())
+    client.create_repository_dispatch(
+        client.get_repo(decision.repository),
+        event_type=WEBHOOK_DISPATCH_EVENT,
+        client_payload=decision.client_payload,
+    )
+    print(f"dispatched {WEBHOOK_DISPATCH_EVENT} to {decision.repository}")
+    return 0
+
+
+def _webhook_serve(args: argparse.Namespace) -> int:
+    from issue_fix_bot.webhook import (
+        WEBHOOK_DISPATCH_EVENT,
+        load_webhook_secret,
+        serve_webhook,
+    )
+
+    secret = args.secret or load_webhook_secret()
+    if not secret:
+        raise RuntimeError(
+            "webhook secret required via --secret or ISSUE_FIX_BOT_WEBHOOK_SECRET"
+        )
+
+    def on_decision(decision) -> None:
+        print(
+            f"delivery={decision.delivery_id} repo={decision.repository} "
+            f"dispatch={decision.should_dispatch} reason={decision.reason}"
+        )
+        if not decision.should_dispatch or args.dry_run:
+            return
+        if not decision.repository or decision.client_payload is None:
+            raise RuntimeError("dispatch requested but repository/payload missing")
+        client = GitHubClient(_token())
+        client.create_repository_dispatch(
+            client.get_repo(decision.repository),
+            event_type=WEBHOOK_DISPATCH_EVENT,
+            client_payload=decision.client_payload,
+        )
+        print(f"dispatched {WEBHOOK_DISPATCH_EVENT} to {decision.repository}")
+
+    server = serve_webhook(
+        host=args.host,
+        port=args.port,
+        secret=secret,
+        on_decision=on_decision,
+    )
+    print(f"listening on http://{args.host}:{args.port}/webhook")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("shutting down")
+        server.shutdown()
+    return 0
+
+
 def _repos_list(args: argparse.Namespace) -> int:
     from issue_fix_bot.fleet import load_effective_bot_config
     from issue_fix_bot.github_app import list_installed_repositories, load_app_credentials_from_env
@@ -382,6 +490,52 @@ def build_parser() -> argparse.ArgumentParser:
         help="optional path to issue-fix-bot.fleet.yml",
     )
     repos_show_parser.set_defaults(func=_repos_show)
+
+    webhook_parser = subparsers.add_parser(
+        "webhook",
+        help="verify or relay GitHub App webhook deliveries",
+    )
+    webhook_sub = webhook_parser.add_subparsers(dest="webhook_command", required=True)
+
+    webhook_verify_parser = webhook_sub.add_parser(
+        "verify",
+        help="verify an X-Hub-Signature-256 against a body",
+    )
+    webhook_verify_parser.add_argument("--body", help="path to raw request body")
+    webhook_verify_parser.add_argument("--signature", required=True)
+    webhook_verify_parser.add_argument("--signature-file")
+    webhook_verify_parser.add_argument("--secret")
+    webhook_verify_parser.set_defaults(func=_webhook_verify)
+
+    webhook_handle_parser = webhook_sub.add_parser(
+        "handle",
+        help="verify a delivery and optionally repository_dispatch",
+    )
+    webhook_handle_parser.add_argument("--body", required=True)
+    webhook_handle_parser.add_argument("--signature", required=True)
+    webhook_handle_parser.add_argument("--event", default="issue_comment")
+    webhook_handle_parser.add_argument("--delivery")
+    webhook_handle_parser.add_argument("--secret")
+    webhook_handle_parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="do not call repository_dispatch",
+    )
+    webhook_handle_parser.set_defaults(func=_webhook_handle)
+
+    webhook_serve_parser = webhook_sub.add_parser(
+        "serve",
+        help="run a local webhook listener (use with ngrok / public URL)",
+    )
+    webhook_serve_parser.add_argument("--host", default="127.0.0.1")
+    webhook_serve_parser.add_argument("--port", type=int, default=8787)
+    webhook_serve_parser.add_argument("--secret")
+    webhook_serve_parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="accept deliveries without repository_dispatch",
+    )
+    webhook_serve_parser.set_defaults(func=_webhook_serve)
     return parser
 
 

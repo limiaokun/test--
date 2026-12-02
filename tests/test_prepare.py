@@ -48,6 +48,9 @@ class FakeClient:
     def get_issue_comments(self, issue: FakeIssue) -> list[str]:
         return []
 
+    def has_trigger_marker(self, issue: FakeIssue, comment_id: int) -> bool:
+        return False
+
     def list_cost_ledger_comments(self, repo: object, *, limit: int = 200) -> list[str]:
         return list(self.ledger_comments[:limit])
 
@@ -201,6 +204,18 @@ def test_prepare_review_writes_context(tmp_path: Path, monkeypatch) -> None:
     assert context["review_files"] == ["src/app.py"]
     assert "VALUE = 2" in context["review_diff"]
     assert "只读审查" in client.statuses[0]
+
+
+def test_prepare_skips_duplicate_trigger_comment(tmp_path: Path, monkeypatch) -> None:
+    client = FakeClient("write")
+    client.has_trigger_marker = lambda issue, comment_id: True  # type: ignore[method-assign]
+
+    result, output_path, github_output = run_prepare(tmp_path, monkeypatch, client)
+
+    assert result == 0
+    assert not output_path.exists()
+    assert "should_run=false" in github_output.read_text(encoding="utf-8")
+    assert client.statuses == []
 
 
 def test_prepare_stops_when_fleet_disables_repository(tmp_path: Path, monkeypatch) -> None:
