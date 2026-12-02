@@ -15,6 +15,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from issue_fix_bot import __version__
+from issue_fix_bot.auth import AuthDirectory, authenticate_request, unauthorized_headers
 from issue_fix_bot.console import build_console_snapshot, render_console_html
 from issue_fix_bot.queue import enqueue_webhook_decision, load_queue_settings, run_worker
 from issue_fix_bot.webhook import handle_webhook_delivery
@@ -44,13 +45,41 @@ class TenantConfig(BaseModel):
         return cleaned
 
 
+class OperatorConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    token_env: str
+
+    @field_validator("token_env")
+    @classmethod
+    def token_env_must_be_identifier(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", cleaned):
+            raise ValueError(f"invalid env var name: {value!r}")
+        return cleaned
+
+
 class ControlPlaneConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     host: str = "127.0.0.1"
     port: int = Field(default=8787, ge=0, le=65535)  # 0 = ephemeral (tests / local)
     worker_poll_interval: float = Field(default=1.0, ge=0.1, le=60)
+    operators: dict[str, OperatorConfig] = Field(default_factory=dict)
     tenants: dict[str, TenantConfig]
+
+    @field_validator("operators")
+    @classmethod
+    def operator_ids_must_be_slugs(
+        cls, value: dict[str, OperatorConfig]
+    ) -> dict[str, OperatorConfig]:
+        normalized: dict[str, OperatorConfig] = {}
+        for key, cfg in value.items():
+            name = key.strip().lower()
+            if not re.fullmatch(r"^[a-z0-9]([a-z0-9_-]{0,62}[a-z0-9])?$", name):
+                raise ValueError(f"operator id must be a slug, got {key!r}")
+            normalized[name] = cfg
+        return normalized
 
     @field_validator("tenants")
     @classmethod
@@ -149,6 +178,17 @@ def resolve_tenants(
         tenant_id: build_tenant_runtime(tenant_id, tenant_cfg, base_dir=base_dir, env=env)
         for tenant_id, tenant_cfg in config.tenants.items()
     }
+
+
+def resolve_operators(
+    config: ControlPlaneConfig,
+    *,
+    env: dict[str, str] | None = None,
+) -> AuthDirectory:
+    mapping = {name: cfg.token_env for name, cfg in config.operators.items()}
+    if not mapping:
+        return AuthDirectory({})
+    return AuthDirectory.from_env_map(mapping, env=env)
 
 
 def handle_tenant_webhook(
@@ -280,17 +320,41 @@ def render_tenant_index(tenants: dict[str, TenantRuntime]) -> str:
 
 class ControlPlaneHandler(BaseHTTPRequestHandler):
     tenants: dict[str, TenantRuntime] = {}
+    auth: AuthDirectory | None = None
 
     def log_message(self, format: str, *args) -> None:  # noqa: A003
         print(f"controlplane: {self.address_string()} - {format % args}")
 
-    def _send(self, code: int, body: bytes, content_type: str) -> None:
+    def _send(
+        self,
+        code: int,
+        body: bytes,
+        content_type: str,
+        *,
+        extra_headers: dict[str, str] | None = None,
+    ) -> None:
         self.send_response(code)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        if extra_headers:
+            for key, value in extra_headers.items():
+                self.send_header(key, value)
         self.end_headers()
         self.wfile.write(body)
+
+    def _authorize_console(self) -> str | None:
+        headers = {key: value for key, value in self.headers.items()}
+        operator = authenticate_request(headers, self.auth)
+        if operator is None:
+            self._send(
+                401,
+                b'{"error":"unauthorized"}\n',
+                "application/json; charset=utf-8",
+                extra_headers=unauthorized_headers(),
+            )
+            return None
+        return operator
 
     def _parse_tenant_path(self) -> tuple[str | None, str]:
         path = urlparse(self.path).path
@@ -311,6 +375,9 @@ class ControlPlaneHandler(BaseHTTPRequestHandler):
             self._send(200, b'{"ok":true}\n', "application/json; charset=utf-8")
             return
         if tenant_id is None and remainder == "/":
+            operator = self._authorize_console()
+            if operator is None:
+                return
             body = render_tenant_index(self.tenants).encode("utf-8")
             self._send(200, body, "text/html; charset=utf-8")
             return
@@ -321,14 +388,29 @@ class ControlPlaneHandler(BaseHTTPRequestHandler):
         if tenant is None:
             self.send_error(404, "unknown tenant")
             return
-        if remainder in {"/", "/index.html"}:
+        if remainder in {"/", "/index.html", "/api/status"}:
+            operator = self._authorize_console()
+            if operator is None:
+                return
             snapshot = build_console_snapshot(
                 repo_root=tenant.repo_root,
                 fleet_path=tenant.fleet_path,
                 include_costs=tenant.include_costs,
             )
+            if remainder == "/api/status":
+                payload = {
+                    **snapshot.to_dict(),
+                    "tenant": tenant_id,
+                    "operator": operator,
+                }
+                self._send(
+                    200,
+                    (json.dumps(payload, indent=2) + "\n").encode("utf-8"),
+                    "application/json; charset=utf-8",
+                )
+                return
             page = (
-                render_console_html(snapshot)
+                render_console_html(snapshot, operator=operator)
                 .replace(
                     'href="/api/status"',
                     f'href="/t/{tenant_id}/api/status"',
@@ -338,29 +420,12 @@ class ControlPlaneHandler(BaseHTTPRequestHandler):
                     f'fetch("/t/{tenant_id}/api/queue/worker-once"',
                 )
             )
-            # Prefix brand line with tenant.
             tenant_title = (
                 "<h1>issue-fix-bot "
                 f"<span style='color:#8b9aab'>/ {html.escape(tenant_id)}</span></h1>"
             )
             page = page.replace("<h1>issue-fix-bot</h1>", tenant_title)
             self._send(200, page.encode("utf-8"), "text/html; charset=utf-8")
-            return
-        if remainder == "/api/status":
-            snapshot = build_console_snapshot(
-                repo_root=tenant.repo_root,
-                fleet_path=tenant.fleet_path,
-                include_costs=tenant.include_costs,
-            )
-            payload = {
-                **snapshot.to_dict(),
-                "tenant": tenant_id,
-            }
-            self._send(
-                200,
-                (json.dumps(payload, indent=2) + "\n").encode("utf-8"),
-                "application/json; charset=utf-8",
-            )
             return
         self.send_error(404)
 
@@ -374,7 +439,7 @@ class ControlPlaneHandler(BaseHTTPRequestHandler):
             self.send_error(404, "unknown tenant")
             return
 
-        if remainder in {"/webhook", "/github/webhook", "/"}:
+        if remainder in {"/webhook", "/github/webhook"}:
             length = int(self.headers.get("Content-Length") or "0")
             body = self.rfile.read(length) if length > 0 else b""
             headers = {key: value for key, value in self.headers.items()}
@@ -393,13 +458,23 @@ class ControlPlaneHandler(BaseHTTPRequestHandler):
             return
 
         if remainder == "/api/queue/worker-once":
+            operator = self._authorize_console()
+            if operator is None:
+                return
             processed = run_worker(
                 repo_root=tenant.repo_root,
                 fleet_path=tenant.fleet_path,
                 once=True,
                 token_env=tenant.token_env,
             )
-            raw = json.dumps({"ok": True, "tenant": tenant_id, "processed": processed})
+            raw = json.dumps(
+                {
+                    "ok": True,
+                    "tenant": tenant_id,
+                    "processed": processed,
+                    "operator": operator,
+                }
+            )
             self._send(200, (raw + "\n").encode("utf-8"), "application/json; charset=utf-8")
             return
 
@@ -438,11 +513,13 @@ def serve_controlplane(
     env: dict[str, str] | None = None,
 ) -> tuple[ThreadingHTTPServer, threading.Event, threading.Thread]:
     tenants = resolve_tenants(config, base_dir=base_dir, env=env)
+    auth = resolve_operators(config, env=env)
 
     class BoundHandler(ControlPlaneHandler):
         pass
 
     BoundHandler.tenants = tenants
+    BoundHandler.auth = auth
     server = ThreadingHTTPServer((config.host, config.port), BoundHandler)
     stop_event = threading.Event()
     worker = threading.Thread(

@@ -7,6 +7,15 @@ host: 127.0.0.1
 port: 8787
 worker_poll_interval: 1.0
 
+# Optional console auth (webhook paths stay signature-only).
+# Browser: HTTP Basic with username=<operator> password=<token>
+# API: Authorization: Bearer <token>  or  X-Operator-Token: <token>
+operators:
+  alice:
+    token_env: ISSUE_FIX_BOT_OPERATOR_ALICE_TOKEN
+  # bob:
+  #   token_env: ISSUE_FIX_BOT_OPERATOR_BOB_TOKEN
+
 tenants:
   default:
     webhook_secret_env: ISSUE_FIX_BOT_WEBHOOK_SECRET

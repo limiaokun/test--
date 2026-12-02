@@ -10,6 +10,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from issue_fix_bot import __version__
+from issue_fix_bot.auth import AuthDirectory, authenticate_request, unauthorized_headers
 from issue_fix_bot.cost import format_usd
 from issue_fix_bot.dispatch import FleetStatusReport, collect_fleet_status
 from issue_fix_bot.queue import JobQueue, QueueJob, load_queue_settings
@@ -123,7 +124,7 @@ def build_console_snapshot(
     )
 
 
-def render_console_html(snapshot: ConsoleSnapshot) -> str:
+def render_console_html(snapshot: ConsoleSnapshot, *, operator: str | None = None) -> str:
     def money(value: float | None) -> str:
         if value is None:
             return "—"
@@ -286,6 +287,7 @@ def render_console_html(snapshot: ConsoleSnapshot) -> str:
       <p class="sub">local operator console · v{html.escape(snapshot.version)} ·
         generated {html.escape(snapshot.generated_at)}</p>
       <p class="sub">repo root: <code>{html.escape(snapshot.repo_root)}</code></p>
+      <p class="sub">operator: <code>{html.escape(operator or "anonymous")}</code></p>
     </header>
 
     <section>
@@ -325,7 +327,10 @@ def render_console_html(snapshot: ConsoleSnapshot) -> str:
   <script>
     document.getElementById("refresh").onclick = () => location.reload();
     document.getElementById("worker-once").onclick = async () => {{
-      const res = await fetch("/api/queue/worker-once", {{ method: "POST" }});
+      const res = await fetch("/api/queue/worker-once", {{
+        method: "POST",
+        credentials: "same-origin"
+      }});
       const data = await res.json();
       alert(JSON.stringify(data));
       location.reload();
@@ -340,6 +345,7 @@ class ConsoleRequestHandler(BaseHTTPRequestHandler):
     repo_root: Path = Path(".")
     fleet_path: Path | None = None
     include_costs: bool = True
+    auth: AuthDirectory | None = None
 
     def log_message(self, format: str, *args) -> None:  # noqa: A003
         print(f"console: {self.address_string()} - {format % args}")
@@ -351,26 +357,60 @@ class ConsoleRequestHandler(BaseHTTPRequestHandler):
             include_costs=self.include_costs,
         )
 
-    def _send(self, code: int, body: bytes, content_type: str) -> None:
+    def _send(
+        self,
+        code: int,
+        body: bytes,
+        content_type: str,
+        *,
+        extra_headers: dict[str, str] | None = None,
+    ) -> None:
         self.send_response(code)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        if extra_headers:
+            for key, value in extra_headers.items():
+                self.send_header(key, value)
         self.end_headers()
         self.wfile.write(body)
 
+    def _authorize(self) -> str | None:
+        headers = {key: value for key, value in self.headers.items()}
+        operator = authenticate_request(headers, self.auth)
+        if operator is None:
+            body = b'{"error":"unauthorized"}\n'
+            self._send(
+                401,
+                body,
+                "application/json; charset=utf-8",
+                extra_headers=unauthorized_headers(),
+            )
+            return None
+        return operator
+
     def do_GET(self) -> None:  # noqa: N802
         path = urlparse(self.path).path
+        if path in {"/health", "/healthz"}:
+            self._send(200, b'{"ok":true}\n', "application/json; charset=utf-8")
+            return
+        operator = self._authorize()
+        if operator is None:
+            return
         if path in {"/", "/index.html"}:
-            html_body = render_console_html(self._snapshot()).encode("utf-8")
+            html_body = render_console_html(self._snapshot(), operator=operator).encode("utf-8")
             self._send(200, html_body, "text/html; charset=utf-8")
             return
         if path == "/api/status":
-            payload = json.dumps(self._snapshot().to_dict(), indent=2).encode("utf-8")
-            self._send(200, payload, "application/json; charset=utf-8")
-            return
-        if path in {"/health", "/healthz"}:
-            self._send(200, b'{"ok":true}\n', "application/json; charset=utf-8")
+            payload = {
+                **self._snapshot().to_dict(),
+                "operator": operator,
+            }
+            self._send(
+                200,
+                json.dumps(payload, indent=2).encode("utf-8"),
+                "application/json; charset=utf-8",
+            )
             return
         self.send_error(404)
 
@@ -379,6 +419,9 @@ class ConsoleRequestHandler(BaseHTTPRequestHandler):
         if path != "/api/queue/worker-once":
             self.send_error(404)
             return
+        operator = self._authorize()
+        if operator is None:
+            return
         from issue_fix_bot.queue import run_worker
 
         processed = run_worker(
@@ -386,7 +429,9 @@ class ConsoleRequestHandler(BaseHTTPRequestHandler):
             fleet_path=self.fleet_path,
             once=True,
         )
-        body = json.dumps({"ok": True, "processed": processed}).encode("utf-8")
+        body = json.dumps({"ok": True, "processed": processed, "operator": operator}).encode(
+            "utf-8"
+        )
         self._send(200, body, "application/json; charset=utf-8")
 
 
@@ -397,6 +442,7 @@ def serve_console(
     repo_root: Path,
     fleet_path: Path | None = None,
     include_costs: bool = True,
+    auth: AuthDirectory | None = None,
 ) -> ThreadingHTTPServer:
     class BoundHandler(ConsoleRequestHandler):
         pass
@@ -404,4 +450,5 @@ def serve_console(
     BoundHandler.repo_root = repo_root
     BoundHandler.fleet_path = fleet_path
     BoundHandler.include_costs = include_costs
+    BoundHandler.auth = auth
     return ThreadingHTTPServer((host, port), BoundHandler)

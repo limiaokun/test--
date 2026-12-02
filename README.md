@@ -186,11 +186,14 @@ uv run issue-fix-bot queue worker --once   # 处理一条后退出
 
 ```bash
 uv run issue-fix-bot console serve
+# 启用鉴权（浏览器弹 Basic；API 用 Bearer / X-Operator-Token）：
+# export ISSUE_FIX_BOT_CONSOLE_TOKEN=...
+uv run issue-fix-bot console serve --token-env ISSUE_FIX_BOT_CONSOLE_TOKEN --operator alice
 # http://127.0.0.1:8788/
 # JSON: http://127.0.0.1:8788/api/status
 ```
 
-页面可触发一次 `queue worker --once`。无登录、无公网暴露设计；需要远程访问时自行加反向代理与鉴权。
+页面可触发一次 `queue worker --once`。`/health` 始终公开。公网部署请配合 TLS/反向代理。
 
 ## 多租户控制面（托管式最小版）
 
@@ -209,7 +212,7 @@ uv run issue-fix-bot controlplane serve --config .github/issue-fix-bot.controlpl
 - `GET /t/<tenant>/`：该租户运维控制台
 - `GET /t/<tenant>/api/status`：JSON 状态
 
-每个 GitHub App 把 Webhook URL 指到对应 `/t/<tenant>/webhook`。这仍是自托管进程，不是托管 SaaS；鉴权与 TLS 需自行用反向代理补齐。
+每个 GitHub App 把 Webhook URL 指到对应 `/t/<tenant>/webhook`（只校验 GitHub 签名）。控制台/索引页可通过 `operators` 配置多操作员 token。这仍是自托管进程，不是商业 SaaS；TLS 请自行用反向代理补齐。
 
 ## 手动运行 Agent
 
@@ -245,8 +248,8 @@ uv run issue-fix-bot agent \
 ## 不做
 
 - 自动合并或部署
-- 商业托管 SaaS / 带登录的多用户控制台（自托管 `controlplane serve` 多租户路由已提供最小版）
-- 用户系统、分布式消息队列
+- 商业托管 SaaS / 完整账号体系（自托管 token 多操作员鉴权已提供最小版）
+- 分布式消息队列
 - 多 Agent 协作
 - Kubernetes 和生产监控
 

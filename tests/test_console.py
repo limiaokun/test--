@@ -80,8 +80,10 @@ def test_build_snapshot_records_fleet_error(tmp_path: Path) -> None:
 
 def test_console_api_status_roundtrip(tmp_path: Path) -> None:
     import threading
+    import urllib.error
     import urllib.request
 
+    from issue_fix_bot.auth import AuthDirectory
     from issue_fix_bot.console import serve_console
 
     server = serve_console(
@@ -89,19 +91,31 @@ def test_console_api_status_roundtrip(tmp_path: Path) -> None:
         port=0,
         repo_root=tmp_path,
         include_costs=False,
+        auth=AuthDirectory.from_token("s3cret", operator="alice"),
     )
     host, port = server.server_address
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
-        with urllib.request.urlopen(f"http://{host}:{port}/api/status", timeout=5) as resp:
+        with urllib.request.urlopen(f"http://{host}:{port}/health", timeout=5) as resp:
+            assert json.loads(resp.read().decode("utf-8"))["ok"] is True
+
+        try:
+            urllib.request.urlopen(f"http://{host}:{port}/api/status", timeout=5)
+            raised = False
+        except urllib.error.HTTPError as exc:
+            raised = True
+            assert exc.code == 401
+        assert raised
+
+        req = urllib.request.Request(
+            f"http://{host}:{port}/api/status",
+            headers={"Authorization": "Bearer s3cret"},
+        )
+        with urllib.request.urlopen(req, timeout=5) as resp:
             data = json.loads(resp.read().decode("utf-8"))
-        assert "queue" in data
+        assert data["operator"] == "alice"
         assert data["queue"]["pending"] == 0
-        with urllib.request.urlopen(f"http://{host}:{port}/", timeout=5) as resp:
-            body = resp.read().decode("utf-8")
-        assert "issue-fix-bot" in body
-        assert "Queue" in body
     finally:
         server.shutdown()
         server.server_close()

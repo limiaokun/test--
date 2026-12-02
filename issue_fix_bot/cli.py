@@ -407,16 +407,27 @@ def _queue_worker(args: argparse.Namespace) -> int:
 
 
 def _console_serve(args: argparse.Namespace) -> int:
+    import os
+
+    from issue_fix_bot.auth import AuthDirectory
     from issue_fix_bot.console import serve_console
 
+    auth = None
+    if args.token_env:
+        token = (os.environ.get(args.token_env) or "").strip()
+        if not token:
+            raise RuntimeError(f"environment variable {args.token_env} is required but empty")
+        auth = AuthDirectory.from_token(token, operator=args.operator)
     server = serve_console(
         host=args.host,
         port=args.port,
         repo_root=Path(args.repo_root),
         fleet_path=Path(args.fleet) if args.fleet else None,
         include_costs=not args.skip_costs,
+        auth=auth,
     )
-    print(f"console listening on http://{args.host}:{args.port}/")
+    auth_state = "enabled" if auth and auth.enabled else "disabled"
+    print(f"console listening on http://{args.host}:{args.port}/ (auth={auth_state})")
     try:
         server.serve_forever()
     except KeyboardInterrupt:
@@ -754,6 +765,16 @@ def build_parser() -> argparse.ArgumentParser:
         "--skip-costs",
         action="store_true",
         help="skip per-repo cost ledger lookups",
+    )
+    console_serve_parser.add_argument(
+        "--token-env",
+        default=None,
+        help="env var name holding the console bearer/basic token",
+    )
+    console_serve_parser.add_argument(
+        "--operator",
+        default="operator",
+        help="operator id used with --token-env (default: operator)",
     )
     console_serve_parser.set_defaults(func=_console_serve)
 
