@@ -379,6 +379,8 @@ class IntegrationPatchRow:
     validation_status: str = "UNVALIDATED"
     base_sha: str | None = None
     file_changes: list[str] | None = None
+    attempt_id: str | None = None
+    attempt_generation: int | None = None
     created_at: str = ""
     updated_at: str = ""
 
@@ -2418,6 +2420,8 @@ class PlatformStore:
         status: str = "PENDING",
         conflict_paths: list[str] | None = None,
         notes: str | None = None,
+        attempt_id: str | None = None,
+        attempt_generation: int | None = None,
     ) -> IntegrationPatchRow:
         run = self.get_integration_run(tenant_id=tenant_id, run_id=integration_run_id)
         if run is None:
@@ -2425,26 +2429,52 @@ class PlatformStore:
         now = _iso(_utc_now())
         patch_id = f"inp_{secrets.token_hex(6)}"
         with self.db.connect() as conn:
-            conn.execute(
-                "INSERT INTO integration_patches "
-                "(id, integration_run_id, tenant_id, agent_execution_id, platform_task_id, "
-                "role, patch_ref, status, conflict_paths_json, notes, created_at, updated_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (
-                    patch_id,
-                    integration_run_id,
-                    tenant_id,
-                    agent_execution_id,
-                    platform_task_id,
-                    role,
-                    patch_ref,
-                    status,
-                    json.dumps(conflict_paths or [], ensure_ascii=False),
-                    notes,
-                    now,
-                    now,
-                ),
-            )
+            cols = {r[1] for r in conn.execute("PRAGMA table_info(integration_patches)")}
+            if "attempt_id" in cols:
+                conn.execute(
+                    "INSERT INTO integration_patches "
+                    "(id, integration_run_id, tenant_id, agent_execution_id, platform_task_id, "
+                    "role, patch_ref, status, conflict_paths_json, notes, "
+                    "attempt_id, attempt_generation, created_at, updated_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        patch_id,
+                        integration_run_id,
+                        tenant_id,
+                        agent_execution_id,
+                        platform_task_id,
+                        role,
+                        patch_ref,
+                        status,
+                        json.dumps(conflict_paths or [], ensure_ascii=False),
+                        notes,
+                        attempt_id,
+                        attempt_generation,
+                        now,
+                        now,
+                    ),
+                )
+            else:
+                conn.execute(
+                    "INSERT INTO integration_patches "
+                    "(id, integration_run_id, tenant_id, agent_execution_id, platform_task_id, "
+                    "role, patch_ref, status, conflict_paths_json, notes, created_at, updated_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        patch_id,
+                        integration_run_id,
+                        tenant_id,
+                        agent_execution_id,
+                        platform_task_id,
+                        role,
+                        patch_ref,
+                        status,
+                        json.dumps(conflict_paths or [], ensure_ascii=False),
+                        notes,
+                        now,
+                        now,
+                    ),
+                )
             conn.commit()
             row = conn.execute(
                 "SELECT * FROM integration_patches WHERE id = ?", (patch_id,)
@@ -4559,6 +4589,12 @@ class PlatformStore:
             validation_status=str(validation),
             base_sha=row["base_sha"] if "base_sha" in keys else None,
             file_changes=[str(p) for p in file_changes],
+            attempt_id=row["attempt_id"] if "attempt_id" in keys else None,
+            attempt_generation=(
+                int(row["attempt_generation"])
+                if "attempt_generation" in keys and row["attempt_generation"] is not None
+                else None
+            ),
             created_at=row["created_at"],
             updated_at=row["updated_at"],
         )

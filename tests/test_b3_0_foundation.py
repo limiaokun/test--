@@ -66,8 +66,8 @@ def test_b3_0_migration_on_new_db(tmp_path: Path) -> None:
     db_path = tmp_path / "platform.sqlite3"
     result = upgrade_database(db_path, do_backup=False)
     assert result["ok"] is True
-    assert HEAD_REVISION == B3_0_MIGRATION_ID
     assert B3_0_MIGRATION_ID in result["after"]["applied"]
+    assert HEAD_REVISION in result["after"]["applied"]
     status = migration_status(db_path)
     assert status.up_to_date is True
     assert status.pending == []

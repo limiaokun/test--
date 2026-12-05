@@ -12,7 +12,7 @@ from typing import Callable
 from issue_fix_bot import __version__
 
 # Ordered list of named revisions applied after the idempotent SCHEMA/_migrate path.
-HEAD_REVISION = "20261205_b3_0_sandbox_foundation"
+HEAD_REVISION = "20261206_b3_1a_fencing_workspace"
 
 MigrationFn = Callable[[sqlite3.Connection], None]
 
@@ -68,6 +68,15 @@ def _migration_b3_0_sandbox_foundation(conn: sqlite3.Connection) -> None:
     from issue_fix_bot.platform.b3.schema import apply_b3_0_schema
 
     apply_b3_0_schema(conn)
+    _set_meta(conn, "schema_revision", "20261205_b3_0_sandbox_foundation")
+    _set_meta(conn, "schema_head", HEAD_REVISION)
+
+
+def _migration_b3_1a_fencing_workspace(conn: sqlite3.Connection) -> None:
+    """B3.1a: fencing columns, workspace writer fields, artifact triple."""
+    from issue_fix_bot.platform.b3.schema_b31a import apply_b3_1a_schema
+
+    apply_b3_1a_schema(conn)
     _set_meta(conn, "schema_revision", HEAD_REVISION)
     _set_meta(conn, "schema_head", HEAD_REVISION)
 
@@ -82,6 +91,11 @@ NAMED_MIGRATIONS: list[tuple[str, str, MigrationFn]] = [
         "20261205_b3_0_sandbox_foundation",
         "B3.0 Docker Sandbox foundation schema (no real Docker tools)",
         _migration_b3_0_sandbox_foundation,
+    ),
+    (
+        "20261206_b3_1a_fencing_workspace",
+        "B3.1a fencing / workspace writer / artifact triple columns",
+        _migration_b3_1a_fencing_workspace,
     ),
 ]
 

@@ -1793,5 +1793,7 @@ class PlatformDB:
 
         # B3.0 foundation tables (idempotent; also applied via named migration)
         from issue_fix_bot.platform.b3.schema import apply_b3_0_schema
+        from issue_fix_bot.platform.b3.schema_b31a import apply_b3_1a_schema
 
         apply_b3_0_schema(conn)
+        apply_b3_1a_schema(conn)

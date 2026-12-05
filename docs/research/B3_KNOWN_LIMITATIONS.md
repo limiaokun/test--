@@ -62,10 +62,20 @@
 
 ## F. 最终补充追加（不删 A–D）
 
-36. **Docker start 项目代码边界**（可信固定启动命令；禁用户 ENTRYPOINT/CMD；Baseline 前禁用户代码；无法证明安全则不 armed）——**设计 · 未验证**（T-BASE-03/04）。  
-37. **Apply ↔ Agent ToolExecutor Workspace 写互斥**——**未实现**；测试须真实状态/写入（T-APL-08/09）。  
-38. **Dispatcher 检查→enqueue 窗口**：Outbox 须 owner+token 条件更新；迟到 job 靠幂等+CLAIMED；**无**跨 SQLite/File Queue 原子事务——**未实现**（T-DSP-03）。  
-39. **`apply_operation.status` ≠ `workspace.status`**：失败可关 operation，Workspace 保持 dirty；operation 终态不自动解锁——**未实现**（T-APL-02 修订语义）。
+36. **Docker start 项目代码边界**（可信固定启动命令；禁用户 ENTRYPOINT/CMD；Baseline 前禁用户代码；无法证明安全则不 armed）——**设计 · 未验证**（T-BASE-03/04；真实容器属 B3.1b）。  
+37. **Apply ↔ Agent ToolExecutor Workspace 写互斥**——**〔历史〕**曾为未实现；**B3.1a 已实现** SQLite IMMEDIATE 协调（见 `workspace_coord` / `permit`；单测覆盖 T-APL-08/09）。真实 Docker 工具写路径仍关闭。  
+38. **Dispatcher 检查→enqueue 窗口**：Outbox owner+token 条件更新——**B3.1a 已实现**；**仍无**跨 SQLite/File Queue 原子事务（T-DSP-03 覆盖迟到 fence）。  
+39. **`apply_operation.status` ≠ `workspace.status`**：失败关 operation 且 Workspace 保持 dirty——**B3.1a 已实现**（T-APL-02）。
+
+---
+
+## G. B3.1a 追加（不删 A–F）
+
+40. **真实 Docker kill/interrupt**：B3.1a 为 fail-closed 占位；Reclaim 无法确认停止 → STOP_FAILED——**未接真实容器**。  
+41. **真实 Baseline inspect / create/start/exec / 项目 Shell·读写·测试·构建**：仍关闭；Inspector 仅消费结构化证据（非 live docker inspect）。  
+42. **SQLite DDL Migration 中途失败整库回滚**：仍为 **NOT_RUN**（数据事务回滚有测）。  
+43. **B4 文件 Queue 跨进程 claim**：仍不在 B3 证明范围。  
+44. **T-BASE-03/04 真镜像启动写禁**、**T-ORPH-***、**T-PRV-02/03 create 延迟**：属 B3.1b / 真 Docker —— **NOT_RUN**。
 
 ---
 
@@ -73,8 +83,7 @@
 
 - **〔历史约束〕** 「不启动 B3.0」：冻结审查期间的有效约束，**予以保留**，不得删除。  
   **〔历史状态〕** 该句描述的是架构冻结窗口。自 Commit `05cfd793ece7fcd2ba556f1ac0975045fb39571c` 起，**B3.0 foundation 已实现**，独立 QA 结论为 **CONDITIONAL PASS**。本条历史措辞不再表示「禁止启动 B3.0 编码」。  
-- **B3.0 范围**：仅基础架构（Schema/Migration、Provider 抽象、ToolExecutor/Permit/Outbox/Dispatcher/Workspace 数据契约与 fail-closed Docker 占位）。**不包含**真实 Docker 生命周期（create/start/inspect/exec/kill/remove）与真实项目工具执行。  
-- **B3.1a**：尚未完成（Permit Acquire/Reclaim、Apply/Agent 写互斥运行时、Baseline Inspector 门禁等仍属后续阶段）。  
-- **Migration 中途失败回滚**：仍为 **NOT_RUN**（未作为本阶段已验证能力）。  
-- 不扩大审查范围；不改 B1/B2/B4 既有验收结论。  
-- 本轮文档归档修订：不修改产品实现代码、数据库迁移或测试实现。
+- **B3.0 范围**：仅基础架构（Schema/Migration、Provider 抽象、ToolExecutor/Permit/Outbox/Dispatcher/Workspace 数据契约与 fail-closed Docker 占位）。**不包含**真实 Docker 生命周期与真实项目工具执行。  
+- **B3.1a**：fencing / Workspace 互斥 / Baseline 门禁 / Dispatcher token **已编码待独立 QA**；**仍不**开放真实 Docker 工具；**不**自行宣布通过。  
+- **Migration 中途失败回滚（DDL）**：仍为 **NOT_RUN**。  
+- 不扩大审查范围；不改 B1/B2/B4 既有验收结论；不提前进入 B3.1b。
