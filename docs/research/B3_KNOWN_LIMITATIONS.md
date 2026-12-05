@@ -1,62 +1,65 @@
-# B3 Docker Sandbox — Known Limitations（开发前草案）
+# B3 Docker Sandbox — Known Limitations（开发前 · 审查修订版）
 
 > 基线：`0399299`  
-> 性质：实现前即钉扎的边界；**编码后不得偷偷删改以冒充已解决**。  
-> Docker 容器 **不等于** 绝对安全隔离。
+> 性质：实现前钉扎；编码后**只追加不删改冒充已解决**。  
+> Docker **≠** 绝对安全隔离。
 
 ---
 
 ## 1. 隔离强度
 
-1. **共享内核**：容器非 VM；恶意或内核漏洞可突破命名空间边界。  
-2. **Docker Desktop / Windows**：开发便利 ≠ 与 Linux CI 同等隔离证据；正式真隔离签收以 Linux+Docker 为准。  
-3. **无 gVisor / Kata / 强沙箱**：本批不做嵌套运行时。  
-4. **卷挂载**：workspace 绑定挂载意味着容器写穿即写宿主机该目录；依赖路径最小化与策略，而非「容器魔法」。
+1. **共享内核**：非 VM；内核漏洞可突破命名空间。  
+2. **Docker Desktop / Windows** ≠ Linux CI 同等证据；正式真隔离以 Linux+Docker 为准。  
+3. **无 gVisor / Kata / 强沙箱**。  
+4. **绑定挂载**：容器写 workspace = 写宿主机该目录；靠白名单与 Attempt 隔离。  
+5. **AppArmor/SELinux**：仅「支持时启用」；发行版/Desktop 无 profile 时记 NOT_APPLICABLE，不得伪称已强制。
 
 ---
 
 ## 2. 平台与运维
 
-5. **`require_docker` 硬失败**：无 Docker 的环境无法跑平台 Agent Execution（目标行为）；需运维文档与 `allow_local`/`local_only` 应急。  
-6. **Windows 平台路径今日强制 local**：B3 若要求 Docker，Windows 开发机需 Desktop 或接受失败；不得把 local 跑通当作 Docker DoD。  
-7. **镜像供应链**：默认 `issue-fix-bot-sandbox:ci` 需构建/拉取流程；镜像投毒不在本批解决。  
-8. **无 Kubernetes / 远程 DinD**：单机 Docker Engine 范围。
+6. **`require_docker` 硬失败**：无 Engine 则平台 Agent Execution 失败（目标）。  
+7. **Windows**：真隔离默认 NOT_RUN；`require_docker` 失败可见。  
+8. **镜像供应链 / digest**：固定版本与 digest 降低但不消除投毒风险。  
+9. **无 K8s / 远程 DinD**。  
+10. **Orphan 扫描非实时**：崩溃窗口内可能短暂残留容器，靠 lease + 定时扫描收敛。  
+11. **Kill 失败**：进入 STOP_FAILED；可能需人工/运维介入；期间阻塞同 workspace 新写入 Attempt。
 
 ---
 
-## 3. 安全策略残留
+## 3. 安全与网络
 
-9. **命令 blocklist 可绕过**：正则策略是护栏不是完备安全证明。  
-10. **Agent 不可自提权**：产品禁止 privileged/sock；若配置被人工改坏，不在「Agent 自提升」范围内但仍是运维风险。  
-11. **网络 none 默认**：需要外网的模型/工具须显式改 network 并承担数据外泄面。  
-12. **秘密**：最小化 env；不保证容器逃逸后秘密安全。
+12. **命令 blocklist 可绕过**（护栏非完备证明）。  
+13. **默认 `network=none`**：容器内无外网；**V1 LLM 走宿主机 Worker**（密钥不进容器）。若改为 bridge+白名单，攻击面扩大且须审计。  
+14. **禁止平台长期凭据进容器**；侧信道/逃逸后的秘密安全不保证。  
+15. **非 root 默认**：镜像若强制 root 且未开 `allow_root_user` → 拒绝启动（可能影响第三方镜像可用性）。
 
 ---
 
-## 4. 生命周期与取消
+## 4. Attempt / Lease / 回调
 
-13. **取消的最佳努力**：kill 容器后，已写出的文件仍可能留在挂载卷；「状态 CANCELLED」不自动擦除磁盘证据。  
-14. **成功路径清理策略可配置**：默认建议 rm 容器；保留 workspace 可能占盘。  
-15. **与 Validation 线程取消**：B3 解决的是 **Agent Execution 容器可杀**；不自动宣称 P0 Validation 非协作取消已彻底解决（可另挂 B6）。
+16. **取消最佳努力**：kill 后卷上文件可残留；CANCELLED 不自动擦盘。  
+17. **旧回调依赖 fencing**：实现缺陷或绕过条件更新仍可能导致错乱——测试必须覆盖。  
+18. **V1 重启策略偏保守**：建议统一 reclaim 未终态 attempt，可能打断长任务。  
+19. **Validation 非协作取消**：B3 解决 Agent **容器**可杀；不自动关闭 P0 Validation 线程取消缺口。
 
 ---
 
 ## 5. 与 B1 / B4 / B2
 
-16. **B1 Gate 残留条件**：不因 B3 消失（CLI independent 等见 B1 归档）。  
-17. **B4 条件**：跨进程 file-queue、无 aging、Assignment 无一等 repository 字段等 **不变**。  
-18. **B2**：容器成功 ≠ Apply/Publish；Draft PR 远程条件仍在。
+20. B1 / B4 / B2 既有 CONDITIONAL 条件 **不因 B3 文档消失**。  
+21. 容器成功 ≠ Apply/Publish。
 
 ---
 
 ## 6. 测试诚实性
 
-19. **Mock Docker ≠ 真实隔离 PASSED**。  
-20. **Windows 真隔离用例默认 NOT_RUN/BLOCKED**（无 Linux CI 证据时）。  
-21. **本文件在开发前发布**：实现阶段新增限制只能追加，不得把未测项改写成已验收。
+22. **Mock ≠ DOCKER_PASS**。  
+23. **仅 hostname 不足**作为真容器证据。  
+24. 本文件开发前发布；新增限制只追加。
 
 ---
 
 ## 7. 一句话
 
-B3 目标是「平台 Agent 在可杀、有配额、默认无网的容器中执行，且失败可见」——**不是**「多租户军工级隔离」或「Windows 与 Linux 等价证明」。
+B3 目标：Claim 后可杀、有 Attempt 隔离与 fencing、默认无网且安全基线可 inspect 的容器执行——**不是**军工隔离，也不是 Windows 与 Linux 等价证明。
