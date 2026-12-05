@@ -154,6 +154,11 @@ def _high_plan_integration(tmp_path: Path):
     ex_rows = store.list_agent_executions(tenant.id, limit=10)
     assert ex_rows
     ex = ex_rows[0]
+    from tests._b3_delivery_fixtures import bind_succeeded_delivery_attempt
+
+    attempt_id, attempt_generation = bind_succeeded_delivery_attempt(
+        store, tenant_id=tenant.id, execution_id=ex.id
+    )
     store.add_integration_patch(
         tenant_id=tenant.id,
         integration_run_id=run.id,
@@ -162,6 +167,8 @@ def _high_plan_integration(tmp_path: Path):
         role="coder",
         patch_ref=task_id,
         status="PENDING",
+        attempt_id=attempt_id,
+        attempt_generation=attempt_generation,
     )
     _seed_artifact(store, tmp_path, task_id, _MIN_PATCH.encode())
     return settings, store, env, headers, user, tenant, plan, decision, run

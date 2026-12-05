@@ -3220,6 +3220,8 @@ def _handle_platform_request_body(
                     "plan_run_mismatch",
                 }:
                     status_code = policy_error_http_status(code)
+                elif code == "artifact_gate_rejected":
+                    status_code = 400
                 else:
                     status_code = 400
                 return PlatformResponse(

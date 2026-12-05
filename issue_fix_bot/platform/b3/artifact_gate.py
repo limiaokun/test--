@@ -9,20 +9,6 @@ from issue_fix_bot.platform.b3.dbutil import immediate_transaction
 from issue_fix_bot.platform.b3.permit import PermitError
 from issue_fix_bot.platform.db import PlatformDB
 
-_REJECT_ATTEMPT_STATUSES = frozenset(
-    {
-        "FAILED",
-        "CANCELLED",
-        "TIMED_OUT",
-        "STOP_FAILED",
-        "RECLAIMING",
-        "PENDING",
-        "CLAIMED",
-        "PROVISIONING",
-        "RUNNING",  # must be SUCCEEDED to deliver
-    }
-)
-
 
 @dataclass(frozen=True)
 class ArtifactTriple:
@@ -61,7 +47,7 @@ def validate_artifact_for_apply(
     triple: ArtifactTriple | None,
     current_delivery_attempt_id: str | None = None,
 ) -> ArtifactGateResult:
-    """Reject missing/old/failed triples. SUCCEEDED + matching generation required."""
+    """Reject missing/old/failed triples. SUCCEEDED + current delivery generation required."""
     if triple is None:
         return ArtifactGateResult(ok=False, error="missing_artifact_triple")
 
@@ -81,9 +67,27 @@ def validate_artifact_for_apply(
             return ArtifactGateResult(
                 ok=False, error=f"attempt_not_succeeded:{status}", attempt_status=status
             )
+        # Current effective delivery generation: no newer SUCCEEDED for same execution
+        newer = conn.execute(
+            "SELECT id FROM execution_attempts WHERE execution_id = ? "
+            "AND status = 'SUCCEEDED' AND attempt_generation > ? LIMIT 1",
+            (triple.execution_id, int(triple.attempt_generation)),
+        ).fetchone()
+        if newer is not None:
+            return ArtifactGateResult(ok=False, error="stale_delivery_generation")
         if current_delivery_attempt_id and current_delivery_attempt_id != triple.attempt_id:
             return ArtifactGateResult(ok=False, error="not_current_delivery_attempt")
         return ArtifactGateResult(ok=True, attempt_status=status)
+
+
+_SKIP_STATUSES = frozenset(
+    {
+        "APPLIED",
+        "REJECTED",
+        "INVALID",
+        "SKIPPED_NO_ARTIFACT",
+    }
+)
 
 
 def assert_artifacts_deliverable(
@@ -92,15 +96,16 @@ def assert_artifacts_deliverable(
     *,
     current_delivery_attempt_id: str | None = None,
 ) -> None:
-    """Raise PermitError if any pending formal patch fails the gate."""
-    for patch in patches:
-        status = getattr(patch, "status", None)
-        if status not in {None, "PENDING", "VALIDATED"}:
-            # Already applied / rejected paths handled by B2
-            if status in {"APPLIED", "REJECTED", "INVALID"}:
-                continue
+    """Raise PermitError if any non-terminal formal patch fails the gate."""
+    pending = [
+        p
+        for p in patches
+        if getattr(p, "status", None) not in _SKIP_STATUSES
+    ]
+    if not pending:
+        return
+    for patch in pending:
         triple = extract_triple_from_patch(patch)
-        # Historical patches without triple: default reject when entering B3 gate
         result = validate_artifact_for_apply(
             db,
             triple=triple,

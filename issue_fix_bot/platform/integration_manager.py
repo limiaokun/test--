@@ -387,15 +387,15 @@ def apply_integration_patches(
     repo_root: Path,
     actor_user_id: int | None = None,
     preview: bool = False,
-    enforce_b3_artifact_gate: bool = False,
 ) -> ApplyResult:
     """Apply real patch artifacts into the integration workspace.
 
     B2: path_plan without artifact cannot reach APPLIED on the formal path.
     Set preview=True only for explicit debug; still never marks APPLIED.
 
-    B3.1a: when enforce_b3_artifact_gate=True, validate artifact triples before
-    the existing B2 policy/patch path (policy semantics unchanged).
+    B3.1a: Artifact triple gate always runs on this formal entry before B2
+    Policy authorization (policy / patch validation semantics unchanged).
+    There is no parameter to disable the gate on this path.
     """
     run = store.get_integration_run(tenant_id=tenant_id, run_id=integration_run_id)
     if run is None:
@@ -403,17 +403,17 @@ def apply_integration_patches(
     if run.status not in {"CREATED", "RUNNING", "FAILED", "SUCCEEDED"}:
         raise ValueError("integration_not_applicable")
 
-    if enforce_b3_artifact_gate:
-        from issue_fix_bot.platform.b3.artifact_gate import assert_artifacts_deliverable
-        from issue_fix_bot.platform.b3.permit import PermitError
+    # Unconditional B3 Artifact Gate (DEF-B31A-01): no caller/default bypass.
+    from issue_fix_bot.platform.b3.artifact_gate import assert_artifacts_deliverable
+    from issue_fix_bot.platform.b3.permit import PermitError
 
-        patches_pre = store.list_integration_patches(
-            tenant_id=tenant_id, integration_run_id=run.id
-        )
-        try:
-            assert_artifacts_deliverable(store.db, patches_pre)
-        except PermitError as exc:
-            raise ValueError(exc.code) from exc
+    patches_pre = store.list_integration_patches(
+        tenant_id=tenant_id, integration_run_id=run.id
+    )
+    try:
+        assert_artifacts_deliverable(store.db, patches_pre)
+    except PermitError as exc:
+        raise ValueError(exc.code) from exc
 
     # Independent Apply authorization (not inherited from Agent Execution ALLOW).
     try:

@@ -227,6 +227,11 @@ def _approved_fixture(tmp: Path, *, approve: bool = True, paths=None):
         repository="b2qa/demo",
         created_by=user.id,
     )
+    from tests._b3_delivery_fixtures import bind_succeeded_delivery_attempt
+
+    attempt_id, attempt_generation = bind_succeeded_delivery_attempt(
+        store, tenant_id=tenant.id, execution_id=ex.id
+    )
     store.add_integration_patch(
         tenant_id=tenant.id,
         integration_run_id=run.id,
@@ -235,6 +240,8 @@ def _approved_fixture(tmp: Path, *, approve: bool = True, paths=None):
         role="coder",
         patch_ref=task_id,
         status="PENDING",
+        attempt_id=attempt_id,
+        attempt_generation=attempt_generation,
     )
     return settings, store, env, headers, user, tenant, plan, decision, run, task_id
 

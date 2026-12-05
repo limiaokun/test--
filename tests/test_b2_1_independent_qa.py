@@ -156,6 +156,11 @@ def _chain(tmp: Path):
         created_by=user.id,
     )
     ex = store.list_agent_executions(tenant.id, limit=5)[0]
+    from tests._b3_delivery_fixtures import bind_succeeded_delivery_attempt
+
+    attempt_id, attempt_generation = bind_succeeded_delivery_attempt(
+        store, tenant_id=tenant.id, execution_id=ex.id
+    )
     store.add_integration_patch(
         tenant_id=tenant.id,
         integration_run_id=run.id,
@@ -164,6 +169,8 @@ def _chain(tmp: Path):
         role="coder",
         patch_ref=task_id,
         status="PENDING",
+        attempt_id=attempt_id,
+        attempt_generation=attempt_generation,
     )
     _seed(store, tmp, task_id)
     return settings, store, env, headers, user, tenant, plan, run, project
