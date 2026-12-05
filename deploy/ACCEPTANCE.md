@@ -70,7 +70,7 @@ uv run python scripts/pack_release.py
 | REL-042 | 模型配置（控制台或 `.env`）后 Agent/任务可调模型 | PASS | deepseek / `deepseek/deepseek-flash`；控制台 `api_key_set` + `.env` |
 | REL-043 | 端到端：需求→（或 `@bot fix`）→ Draft PR | PASS | https://github.com/limiaokun/test-repo/pull/2 （平台 delivery 路径） |
 | REL-044 | 备份恢复（`deploy/backup.sh` / `restore.sh` 或 `db restore`） | PASS | 全量 `ifb-backup-20261205T065518Z.tgz`；SQLite `platform-20261205T065519Z.sqlite3`；`restore.sh`→`/tmp/ifb-rel044-restore-app`；prod health 未中断 |
-| REL-045 | Release 构建与版本标记 | PASS | `dist/issue-fix-bot-0.1.0.tgz`（本地+服务器）；`accept_release` 29/29；可选 `git tag v0.1.0` 未推远程 |
+| REL-045 | Release 构建与版本标记 | PASS | `dist/issue-fix-bot-0.1.0.tgz`；`accept_release` 29/29；本地 annotated tag `v0.1.0` @ `25f90cb`；远程 push 待网络（origin=`limiaokun/test--`） |
 
 更细的平台演示勾选见 [examples/demo-checklist.md](../examples/demo-checklist.md)。
 
