@@ -53,7 +53,7 @@
 | --- | --- |
 | B2 实现提交（首轮） | `f21d52c88af799140783be8c263eb1f7ea3ec637` |
 | Agent B 复验时 HEAD | `306d634b660a59a47efa5ae4ca46e4e4a6e23f89`（工作区含 B2.1 隔离改动） |
-| 本归档提交 | 见提交后 `git rev-parse HEAD`（写入提交说明 / 本文件后续补记） |
+| 本归档提交 | `c8f04a348d24c45ef02fc66238245294a0ac897c` |
 
 归档提交范围：**仅** B2 / B2.1 产品隔离补丁、独立 QA 测试、归档文档与机器结果。  
 **未**纳入：P0 Validation Center 前端/后端、B3 Docker、B4 调度、B5 Workflow 功能开发。
