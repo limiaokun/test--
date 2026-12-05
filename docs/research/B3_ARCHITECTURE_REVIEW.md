@@ -1,166 +1,147 @@
-# B3 Docker Sandbox — 架构梳理（收尾修订版）
+# B3 Docker Sandbox — 架构梳理（冻结候选版）
 
-> 日期：2026-12-05 · Agent A（Developer）  
 > 基线：`0399299a149b2c083d98b8856436b559720cac6e`  
-> 状态：**主体认可 · 尚未批准 B3.0 编码** · **禁止改产品代码**  
-> 决策摘要见 [`B3_ARCHITECTURE_DECISIONS.md`](./B3_ARCHITECTURE_DECISIONS.md)
+> 状态：**主体认可 · B3.0 未批准** · 本轮仅文档  
+> 决策：[`B3_ARCHITECTURE_DECISIONS.md`](./B3_ARCHITECTURE_DECISIONS.md)  
+> 标签约定：**设计决策** / **代码现状** / **未验证**
 
 ---
 
-## 0. Runtime / ToolExecutor 边界（扩大）
+## 0. ToolExecutor 范围（设计决策 · 未验证）
 
-### 0.1 Docker 模式下：全部项目操作经 ToolExecutor
-
-| 操作 | 必须经 ToolExecutor → Attempt 容器 | 禁止 |
-| --- | --- | --- |
-| 项目文件读 | ✅ `docker exec`/容器内 API | 宿主机 `open`/`Path.read` 直接读 workspace |
-| 项目文件写 | ✅ | 宿主机写 workspace |
-| Shell / 测试 / 构建 | ✅ | 宿主机 `subprocess` 对 workspace |
-| Git | ✅ 容器内 git，**或**经明确授权的平台接口（非 Agent 随意宿主机 git） | Agent 直接宿主机 git 改工作树 |
-| LLM / Policy / DB / Queue | 宿主机 | — |
-
-规则：
-
-- Agent Runtime **不保留**可直接访问项目 Workspace 的备用工具（无「fallback LocalEnvironment 读写仓」）。  
-- ToolExecutor 是 docker 模式下**唯一**项目 I/O 与命令出口。  
-- 每次调用校验 `attempt_id` + `attempt_generation` + `bound_container_id`。  
-- API Key / 平台长期凭据不进容器；无 Docker Socket。
-
-### 0.2 现有差距（须改造，非已支持）
-
-`run_agent` + `SafeLocalEnvironment` 今日可在宿主机 cwd 读写执行；平台强制 local。  
-B3 必须：注入仅容器后端的 ToolExecutor；拆除/禁用 docker 模式下宿主机 workspace 文件 API 与 Shell 备用路径。
+Docker 模式：项目读/写、Shell、测试、构建、Git（或授权平台 Git API）**全部**经 ToolExecutor→当前 Attempt 容器。  
+宿主机：LLM、Policy、DB、Queue。  
+禁止：宿主机文件 API/Shell 访问项目 Workspace；无备用 Local 工具。
 
 ---
 
-## 1. Claim 后 Provision 时序
+## 1. Fencing 与执行许可（SQLite）
 
-```text
-Outbox/事务序（§7）→ Attempt PENDING + generation
-→ Claim → Gate → CLAIMED
-→ resolve mode 身份持久化
-→ provision (PROVISIONING→RUNNING) + 安全 baseline inspect
-→ bind ToolExecutor → Agent(host) + 全量项目操作(container)
-→ 终态(generation) → Artifact 绑定 → B4 complete → teardown
-```
+### 1.1–1.2 Permit / Reclaim
+
+`BEGIN IMMEDIATE` 同事务校验 `status`/`generation`/`tools_armed` 并登记 `tool_ops`；**不以** `SELECT FOR UPDATE` 为 SQLite 实现要求。Reclaim 同机制置 `RECLAIMING`+`tools_armed=0`。  
+**不只靠「调用前看一眼 generation」。**
+
+### 1.8 SQLite V1 部署边界
+
+单库文件；不支持独立 SQLite 间分布式互斥；禁不可靠网络 FS；多节点/PG 须重验事务/锁/Lease/fencing。
 
 ---
 
-## 2. Fencing 与工具竞态（不仅「调用前检查一次」）
+## 2. Provision Lease 与 Docker
 
-### 2.1 字段与生命周期
+### 2.1–2.2 字段与 owner CAS
+
+`provision_lease_*` / `scanner_claim_*`；续租须 owner 空|过期|本人，且 scanner_claim 空或过期。失租不得推进 Provision。
+
+### 2.3 create/start fencing
+
+事前持有效 lease → create/start → 事后重校验 Attempt/generation/owner/scanner_claim；失败不写有效 `container_id`、不 `tools_armed`、尝试清迟到容器；失败→STOP_FAILED；labels 扫孤儿（T-PRV-02/03）。
+
+### 2.5 Docker start 与项目代码执行边界（设计决策 · 未验证）
+
+顺序：`Claim → create/start → post-check → inspect → Baseline → tools_armed → 首次 ToolExecutor`。
+
+| 规则 | 说明 |
+| --- | --- |
+| 启动命令 | start 阶段仅使用**平台控制的可信固定启动命令**（平台配置/白名单 argv） |
+| 禁用户启动路径 | **不**执行用户项目 `ENTRYPOINT`/`CMD` 或项目启动脚本作为容器主进程 |
+| Baseline 前 | **不得**执行任何用户项目代码（含隐式 hook） |
+| 项目 I/O | Shell / 测试 / 构建 / 文件操作**只能**由 Baseline 通过后、`tools_armed=1` 的 **ToolExecutor** 发起 |
+| 无法证明安全 | 启动配置无法证明上述边界时 → **不得** `tools_armed` |
+
+测试：T-BASE-03（镜像启动命令试图改 Workspace → 启动阶段无用户写）；T-BASE-04（Baseline 前无项目工具执行）。
+
+---
+
+## 3. Outbox、Queue 与 Dispatcher
+
+### 3.0 现状 vs 目标
+
+file queue 进程内 delivery_id 去重 ≠ Outbox；Dispatcher fencing **≠** B4 跨进程 Queue claim；**不得**宣称跨 SQLite 与 File Queue 的原子事务。
+
+### 3.1 Dispatcher Lease（owner + fence_token）
+
+抢占写入递增 `fence_token`；失租退出发送循环。
+
+### 3.1.1 enqueue 竞态窗口（设计决策 · 未验证）
+
+**enqueue 前**检查 owner+token **不能**消除「检查成功 → 实际投递」之间的时间窗口。
+
+| 规则 | 说明 |
+| --- | --- |
+| Outbox 条件写 | 标记 `sent`/失败等 **必须** `UPDATE … WHERE owner=? AND fence_token=?`（及行 id）；rowcount=0 → 放弃，**不得**覆盖新 Dispatcher 已写状态 |
+| 失租旧实例 | **不得**覆盖新的 Outbox 状态 |
+| 迟到 enqueue | 可能产生重复 Queue Job → `delivery_id` 幂等 + Attempt **`PENDING→CLAIMED`** 阻止第二 Runtime |
+| 非宣称 | **不得**宣称 Dispatcher fencing 已提供 SQLite Outbox 与 File Queue 之间的原子事务 |
+
+测试：T-DSP-03（A 检查成功后暂停 → B 获新 token → A 恢复 enqueue：迟到投递边界；无第二 Runtime）。
+
+### 3.2–3.4
+
+多 Job→canonical；`PENDING→CLAIMED` 唯一 Runtime；generation fencing ≠ 单 Job 保护。
+
+---
+
+## 4. Artifact、Apply 与 Workspace 写入协调
+
+### 4.1–4.2
+
+Artifact 三元组；Apply 有效性钩子后进 **不变的** B2 Policy/Patch。
+
+### 4.3 双状态模型（设计决策 · 未验证）
 
 | 字段 | 含义 |
 | --- | --- |
-| `executions.current_generation` | Execution 上单调整数；分配 Attempt 时 `UPDATE … SET current_generation=current_generation+1 RETURNING`（或等价事务） |
-| `attempts.attempt_generation` | 创建时写入的代际；**永不改写**（身份不可变） |
-| `attempts.status` | 含 `RECLAIMING` / `STOP_FAILED` 等 |
-| `attempts.fence_epoch` 或依赖 status | Reclaim 时原子把 Attempt 标为不可执行 |
+| `apply_operation.status` | **本次** Apply 操作：`CLAIMED`/`APPLYING`/`SUCCEEDED`/`FAILED`/… |
+| `workspace.status`（或等效） | Workspace 是否允许写入：`WRITABLE` / `APPLYING` / `AGENT_WRITING` / `DIRTY`（隔离）等 |
 
-创建 Attempt：在同一事务内递增 Execution.`current_generation`，新 Attempt 的 `attempt_generation :=` 该值。
+- Apply **失败**可关闭本次 `apply_operation`（终态 FAILED），但 **`workspace.status` 必须保持 `DIRTY`/隔离**。  
+- **operation 终态不能自动解锁** Workspace。  
+- 解除隔离：仅**明确恢复操作**并**验证** Workspace 后。  
+- T-APL-02：**失败关闭 operation ≠ 释放 Workspace 写入权**。
 
-### 2.2 Reclaim 原子失效
+### 4.3.1 Apply ↔ Agent ToolExecutor 写入互斥（设计决策 · 未验证）
 
-单事务（或立即条件更新）：
+两者共享 **同一 Workspace 级写入协调**（同 `workspace_key` 行 / 许可）：
 
-```text
-UPDATE attempts SET status='RECLAIMING', …
- WHERE id=? AND attempt_generation=? AND status IN ('CLAIMED','PROVISIONING','RUNNING');
-```
-
-成功后：该 generation 的 ToolExecutor / 续租 / Artifact 登记 / 终态提交 **全部**以 `WHERE attempt_generation=? AND status IN (允许集)` 失败。
-
-### 2.3 与工具调用同步
-
-1. **调用前**：条件读/短事务确认 status∈可执行且 generation 匹配。  
-2. **执行中**：`docker kill` 终止容器 → 正在跑的 `docker exec` 失败返回；Executor 将结果标为 `fenced_aborted`，**禁止**当作成功 Artifact。  
-3. **调用后提交前**：再次条件更新（CAS）写结果；失败则丢弃。  
-4. **旧 Worker**：续租拒绝；终态/B4 回调带旧 generation → rowcount=0 忽略；Artifact 插入带 generation 且 Apply 侧校验（§3）。
-
-不能仅依赖「exec 前检查一次」；必须：**DB fence + 杀容器打断飞行中命令 + 提交前 CAS + Apply 拒绝旧 Artifact**。
-
----
-
-## 3. Artifact ↔ Attempt 绑定
-
-每条 Artifact（及衍生 Patch 引用）记录：
-
-- `execution_id`  
-- `attempt_id`  
-- `attempt_generation`  
-
-交付规则：
-
-- 仅 **当前有效且 SUCCEEDED** 的 Attempt 的 Artifact 可进入交付/Apply 候选。  
-- 旧 Attempt、FAILED、CANCELLED、TIMED_OUT、**STOP_FAILED** 的 Artifact：**不得**进入当前交付流程。  
-
-**B2：** Apply 增加「Artifact 所属 Attempt 必须成功且为 Execution 当前交付代」校验；**不改变**既有 Policy 授权与 Patch 内容验证语义。
-
----
-
-## 4. Orphan Scanner 并发保护
-
-禁止：单次 DB 查询 → 直接 `rm` 容器。
-
-流程：
-
-1. 列出带 `ifb.*` 标签容器。  
-2. **Provision lease / 认领**：对候选行 `UPDATE … status=PROVISIONING/RUNNING AND orphan_claim_token=NULL` 条件占有，或跳过 `PROVISIONING` 且 `updated_at` 新鲜的行。  
-3. 二次校验：再读 DB + `docker inspect`；确认无主 / 已终态 / 超时。  
-4. 二次确认后 kill+rm；写 Audit。  
-5. 服务重启：`PROVISIONING` 中间态 → 超时则 reclaim；有容器无行 → 标签清理；有行无容器 → FAILED/对账。
-
-Provision 与 Scanner 并发：靠状态机 + lease/CAS，Scanner 不得杀掉仍持有有效 provision lease 的 Attempt。
-
----
-
-## 5. 安全基线（工具启动前门禁）
-
-create/start 后、**任何项目工具命令前**，`docker inspect` 必须满足：
-
-| 项 | 要求 |
+| 场景 | 规则 |
 | --- | --- |
-| User | 非 root（按策略） |
-| CapDrop | 含 ALL |
-| Privileged | false |
-| ReadonlyRootfs | **true**（V1 强制） |
-| Tmpfs | `/tmp`、`/var/tmp` 受限（noexec/nosuid + size） |
-| Mounts | **仅** Attempt workspace 白名单（+ 只读工具二进制若需要） |
-| Socks | 无 docker.sock |
-| SecurityOpt | 含 `no-new-privileges`；seccomp 非 unconfined |
-| Env | 无平台长期凭据 |
+| Apply 争抢 | 获取写入权前检查是否存在进行中的 **Agent Workspace 写**（如 `AGENT_WRITING` / 未结束的 workspace-scoped `tool_ops`）；有则 **不得**直接开始 Apply |
+| Workspace=`APPLYING` | **禁止**新的 Agent 写操作（ToolExecutor 对项目树的写/改） |
+| Workspace=`DIRTY`/隔离 | **禁止** Apply **与** Agent 写 |
+| Apply 失败 | **不因** operation 关闭或 lease 释放而解除 dirty |
+| 重新开放写入 | 仅：Apply **成功完整落地**，或**明确恢复并验证** Workspace |
 
-**任一失败 → 不得启动项目工具**；Attempt FAILED；teardown。
+测试：T-APL-08（Agent 写入中 Apply 争抢）；T-APL-09（Apply 期间 Agent 尝试写）。须验证**真实状态转换与写入结果**，不得只断言 Mock 返回值。
+
+### 4.4–4.5
+
+过期 ≠ 已停；V1 **仅隔离、不自动回滚**；成功完整落地才可解除可写限制（非 dirty）；失败/崩溃→dirty。
+
+### 4.6 拒绝集
+
+旧代、STOP_FAILED、缺三元组、`DIRTY`/`APPLYING` 冲突等 → 不得 Apply / 不得 Agent 写。
 
 ---
 
-## 6. Execution / Attempt / Queue 与 Outbox
+## 5. 安全基线与阶段顺序
 
-### 6.1 事务顺序（修订 E1/E3/E4）
+Baseline 失败 → 永不 `tools_armed`。  
+B3.1b：`Claim → create/start（§2.5 可信固定命令）→ post-check → inspect → Baseline → tools_armed → 首次 ToolExecutor`。
 
-**采用 Transactional Outbox（或等效持久化投递）：**
+---
 
-1. 同一 SQLite 事务：写 Execution/Attempt（PENDING）+ 插入 `outbox` 行（payload、idempotency_key）。  
-2. 提交事务。  
-3. Outbox dispatcher 投递 Queue；成功则标记 outbox `sent`；失败重试。  
-4. **禁止**「先 enqueue 再写 DB」导致有 job 无 attempt。
+## 6. 分期硬约束
 
-| 场景 | 处理 |
+| 阶段 | 含义 |
 | --- | --- |
-| 重复投递 | Queue `delivery_id`/idempotency = outbox key；enqueue 幂等 |
-| 进程崩溃于 commit 后、send 前 | 重启扫描 outbox `pending` |
-| Job 丢失 | outbox 已 sent 但对账无 job → 按策略重投或 FAILED |
-| 长期未 Claim | 超时扫描 → cancel/FAILED + 审计（无容器） |
-
-### 6.2 STOP_FAILED → B4
-
-- Execution `STOP_FAILED` → `complete_assignment_from_execution` 映射为 Assignment **FAILED**（或文档化的等价失败态），`failure_reason=stop_failed` / `docker_kill_failed`。  
-- **不**新增 B4 状态字面量；**不**改 READY/QUEUED/RUNNING/SUCCEEDED 语义。
-
-完整转换表见 Decisions 文档附录；核心：CLAIMED / PROVISIONING / RUNNING / RECLAIMING / STOP_FAILED + B4 回调幂等。
+| **B3.1a** | Fencing；Artifact；Apply 有效性；Workspace 双状态+与 ToolExecutor 互斥；Baseline Inspector/门禁/测试；Dispatcher token+Outbox 条件写模型。**不开放**真工具 |
+| **B3.1b** | 可信 start → post-check → inspect → armed → 首工具 |
+| **B3.3** | Scanner/运维/dirty 恢复；不首次接 Apply 门禁 |
 
 ---
 
-## 7. 下一步
+## 7. 停止条件
 
-见 Decisions；**批准前禁止 B3.0 编码。**
+最终补充四项已写入；**等待最终架构审查**；本轮无产品代码；**不启动 B3.0**。
