@@ -67,10 +67,74 @@ Validation 是 Worker / HTTP 已接线的必需产品模块，不是测试附属
 
 ## 4. Git Commit SHA
 
-（提交后回填）
+| 项 | 值 |
+| --- | --- |
+| P0 树完整性修复 | `0399299a149b2c083d98b8856436b559720cac6e` |
+| 父提交（含 B4 归档） | `41552e969a0ba3e812d8ee40cef89b7301ec11c3` |
+| B4 实现归档 | `9c20626df272ba0bfc50892b50e29f67dbbf9d61` |
 
 ---
 
 ## 5. 干净 Worktree 测试记录
 
-（测试后回填矩阵）
+| 项 | 值 |
+| --- | --- |
+| Worktree | `%TEMP%\p0-validation-smoke` @ `0399299` |
+| 工作区 | 干净（detached HEAD） |
+| Python / pytest | 3.13.14 / 8.4.2 |
+
+### 5.1 命令
+
+```text
+# Phase 1：B11 + B1/B4/B2/B2.1 独立 + P0 validation 单测
+pytest tests/test_platform_policy_execution_gate.py::test_b11_worker_claim_reauth_after_revoke \
+  tests/test_b1_policy_independent_qa.py \
+  tests/test_b4_assignment_independent_qa.py \
+  tests/test_b4_assignment_concurrency.py \
+  tests/test_b4_assignment_policy_isolation.py \
+  tests/test_b2_independent_qa.py \
+  tests/test_b2_1_independent_qa.py \
+  tests/test_b2_1_isolation_gate.py \
+  tests/test_platform_validation_p0.py -v --tb=line
+# → 67 passed in 145.63s
+
+# Phase 2：原始 Combined 文件列表（与 B4_QA_REPORT 一致）
+pytest tests/test_b4_assignment_scheduler.py \
+  tests/test_b4_assignment_independent_qa.py \
+  tests/test_b4_assignment_concurrency.py \
+  tests/test_b4_assignment_policy_isolation.py \
+  tests/test_b1_policy_independent_qa.py \
+  tests/test_platform_policy_execution_gate.py \
+  tests/test_b2_independent_qa.py \
+  tests/test_b2_1_independent_qa.py \
+  tests/test_b2_1_isolation_gate.py -v --tb=line
+# → 82 passed in ~175s
+```
+
+### 5.2 PASSED / FAILED / BLOCKED / NOT_RUN 矩阵
+
+| ID | 场景 | 状态 | 证据 |
+| --- | --- | --- | --- |
+| IMPORT | 干净树 `import validation.runner` | PASSED | worktree 即时 import |
+| B11 | Claim-time re-auth after revoke | PASSED | phase1 首条；error 为 policy/plan/decision 语义（非 ModuleNotFoundError） |
+| B1-IND | B1 独立 QA | PASSED | 6 passed（phase1） |
+| B4-IND | B4 独立 QA（含并发/隔离） | PASSED | 20 passed（phase1） |
+| B2-IND | B2 独立 QA | PASSED | 18 passed（phase1） |
+| B2.1-IND | B2.1 独立 + isolation gate | PASSED | 13 passed（phase1） |
+| P0-UT | `test_platform_validation_p0` | PASSED | 9 passed（phase1） |
+| COMBINED | 原始 Combined 82 项 | PASSED | **82 passed / 0 failed** |
+| FE-VAL | Validation 前端入库 | NOT_RUN | 有意未纳入本提交 |
+| B4-ARCH | 改写 B4 CONDITIONAL PASS | NOT_RUN | **禁止**；未改归档结论 |
+
+**FAILED / BLOCKED：** 无。
+
+---
+
+## 6. 交给 Agent B
+
+请在 Commit `0399299a149b2c083d98b8856436b559720cac6e` 的干净 Worktree 上独立复验至少：
+
+1. `test_b11_worker_claim_reauth_after_revoke`
+2. 原始 Combined 文件列表
+
+确认不再出现 `ModuleNotFoundError: issue_fix_bot.platform.validation`，且撤销 Decision 后 Gate 拒绝语义保持。
