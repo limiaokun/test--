@@ -33,15 +33,14 @@
 
 ---
 
-## 3. 条件接受项（仍为条件，非 FAIL）
+## 3. 四项明确保留的条件（仍为条件，非 FAIL）
 
-必须明确保留：
+1. **远程 GitHub PR 未真实验证**：没有真实 GitHub 凭据和远程创建结果。  
+2. **跨进程锁未验证**：目前只有同进程线程池并发测试证据。  
+3. **Apply 中途撤销不保证中断**：第二次 Gate 通过后，已经开始的 `git apply` 不保证能够被撤销操作打断。  
+4. **Apply 目标范围受限**：当前目标是平台 Integration Workspace，不代表支持任意生产 Clone。
 
-1. **远程 GitHub Draft PR 尚未真实验证**（无凭据 → BLOCKED）。  
-2. **跨进程并发锁尚未验证**（同进程锁 + SQLite 乐观锁已测；分布式锁 NOT_RUN）。  
-3. **Apply 中途撤销不能保证中断操作**（授权生效边界为二次 Gate 通过时刻；不声称可打断进行中的 `git apply`）。  
-4. **Apply 目标是平台 Integration Workspace**（`.issue-fix-bot/integrations/.../workspace`），不是任意生产仓库 clone。  
-5. B1 残留条件仍在（pending queue 不自动清理；经典 CLI/GHA independent 模式仍允许）。
+另：B1 残留条件仍在（pending queue 不自动清理；经典 CLI/GHA independent 模式仍允许），但不替代上述四项。
 
 本归档 **不** 将上述条件改写为已解决。
 
@@ -74,4 +73,4 @@
 
 **B2 整体以 CONDITIONAL PASS 归档。**
 
-允许在保留 §3 条件的前提下进入后续阶段（如 B3/B4），但不得声称 B2 为无条件 PASS，不得声称远程 Draft PR 或跨进程锁已验收。
+允许在保留 §3 四项条件的前提下进入后续阶段（如 B3/B4），但不得声称 B2 为无条件 PASS，不得声称远程 GitHub PR、跨进程锁、Apply 中途可中断撤销、或任意生产 Clone Apply 已验收。
