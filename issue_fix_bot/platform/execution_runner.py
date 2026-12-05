@@ -334,16 +334,19 @@ def run_local_sandbox_job(
 
         # EXE-026: validate patch/commit artifacts before indexing as success.
         if result.status == "success" and context.mode not in {"explain", "review"}:
-            from issue_fix_bot.artifact_validate import validate_execution_artifacts
+            from issue_fix_bot.artifact_validate import (
+                resolve_validation_base_commit,
+                validate_execution_artifacts,
+            )
 
-            base = str(payload.get("sandbox_base_commit") or context.base_sha or "").strip()
-            if base and set(base) == {"0"}:
-                base = ""
+            base = str(
+                payload.get("sandbox_base_commit") or context.base_sha or ""
+            ).strip()
             validation = validate_execution_artifacts(
                 repo_dir=workspace,
                 artifact_dir=artifact_dir,
                 config=context.config,
-                base_commit=base or None,
+                base_commit=resolve_validation_base_commit(workspace, base or None),
                 expected_paths=list(result.changed_files or []) or None,
                 require_patch=True,
             )

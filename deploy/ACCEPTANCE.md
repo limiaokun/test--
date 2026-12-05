@@ -70,7 +70,7 @@ uv run python scripts/pack_release.py
 | REL-042 | 模型配置（控制台或 `.env`）后 Agent/任务可调模型 | PASS | 自动化 provider/setup PASS；live：deepseek / `deepseek/deepseek-flash`（历史证据） |
 | REL-043 | 端到端：需求→（或 `@bot fix`）→ Draft PR | PASS | 本地 in-process：需求→编排→集成→`del_ada0f3a8a7353194` dry-run PASS（`README.md`）；真实 publish 需 GitHub 凭证/外网故 SKIP；历史 live PR：https://github.com/limiaokun/test-repo/pull/2 |
 | REL-044 | 备份恢复（`deploy/backup.sh` / `restore.sh` 或 `db restore`） | PASS | 本地 `accept_release` SQLite 往返 PASS |
-| REL-045 | Release 构建与版本标记 | PASS | 本地 `dist/issue-fix-bot-0.1.0.tgz`；`accept_release` 29/29（含 live）；tag `v0.1.0` @ `25f90cb`（不推远程）；本地 console+worker 冒烟 OK |
+| REL-045 | Release 构建与版本标记 | PASS | 本地 `dist/issue-fix-bot-0.1.0.tgz`；`accept_release` 29/29（含 live）；tag `v0.1.0` @ `25f90cb`（不推远程）；本地 console+worker 冒烟 OK；全量 pytest PASS（2 skipped） |
 
 更细的平台演示勾选见 [examples/demo-checklist.md](../examples/demo-checklist.md)。
 

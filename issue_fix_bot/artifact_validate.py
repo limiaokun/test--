@@ -99,6 +99,18 @@ def _commit_exists(repo_dir: Path, sha: str) -> bool:
     return code == 0
 
 
+def resolve_validation_base_commit(
+    repo_dir: Path, base_sha: str | None
+) -> str | None:
+    """Return base_sha only when it is a real commit in the worktree."""
+    if not base_sha or not str(base_sha).strip():
+        return None
+    sha = str(base_sha).strip()
+    if set(sha) == {"0"}:
+        return None
+    return sha if _commit_exists(repo_dir, sha) else None
+
+
 def _paths_between(repo_dir: Path, base: str, head: str = "HEAD") -> list[str]:
     code, out = _git_text(repo_dir, "diff", "--name-only", "-z", f"{base}..{head}")
     if code != 0:

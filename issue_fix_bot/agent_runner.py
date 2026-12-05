@@ -91,6 +91,27 @@ def _git_status_porcelain(repo_dir: Path) -> str:
     return completed.stdout.strip()
 
 
+def _agent_workdir_dirty(repo_dir: Path) -> str:
+    """Return porcelain lines that count as agent-induced dirt.
+
+    Ignore bot-managed `.issue-fix-bot/**` metadata (sandbox policy, leases, etc.).
+    """
+    raw = _git_status_porcelain(repo_dir)
+    if not raw:
+        return ""
+    kept: list[str] = []
+    for line in raw.splitlines():
+        path = line[3:].strip() if len(line) >= 4 else line.strip()
+        # git status rename: "old -> new"
+        if " -> " in path:
+            path = path.split(" -> ", 1)[1].strip()
+        path = path.strip('"')
+        if path == ".issue-fix-bot" or path.startswith(".issue-fix-bot/"):
+            continue
+        kept.append(line)
+    return "\n".join(kept).strip()
+
+
 def _reset_repo_for_retry(repo_dir: Path) -> None:
     subprocess.run(
         ["git", "reset", "--hard", "HEAD"],
@@ -238,7 +259,7 @@ def run_agent(context: RunContext, repo_dir: Path, output_dir: Path) -> AgentRes
 
     if error is None and readonly_mode:
         try:
-            dirty = _git_status_porcelain(repo_dir)
+            dirty = _agent_workdir_dirty(repo_dir)
         except Exception as exc:
             error = f"{type(exc).__name__}: {exc}"
         else:
@@ -255,13 +276,16 @@ def run_agent(context: RunContext, repo_dir: Path, output_dir: Path) -> AgentRes
         try:
             changed_files = generate_patch(repo_dir, patch_path, context.config)
             # EXE-026: re-validate patch / paths / secrets after generation.
-            from issue_fix_bot.artifact_validate import validate_execution_artifacts
+            from issue_fix_bot.artifact_validate import (
+                resolve_validation_base_commit,
+                validate_execution_artifacts,
+            )
 
             validation = validate_execution_artifacts(
                 repo_dir=repo_dir,
                 artifact_dir=output_dir,
                 config=context.config,
-                base_commit=context.base_sha if context.base_sha and set(context.base_sha) != {"0"} else None,
+                base_commit=resolve_validation_base_commit(repo_dir, context.base_sha),
                 expected_paths=changed_files,
                 require_patch=True,
             )
