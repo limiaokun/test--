@@ -69,7 +69,12 @@
 
 ---
 
-## E. 明确非目标（本冻结）
+## E. 明确非目标 / 阶段状态（本冻结 · 追加修订）
 
-- 不修改产品代码、迁移、测试实现；不实现 Docker/ToolExecutor/Dispatcher/Apply Lease。  
-- 不启动 B3.0；不扩大审查范围；不改 B1/B2/B4 验收结论。
+- **〔历史约束〕** 「不启动 B3.0」：冻结审查期间的有效约束，**予以保留**，不得删除。  
+  **〔历史状态〕** 该句描述的是架构冻结窗口。自 Commit `05cfd793ece7fcd2ba556f1ac0975045fb39571c` 起，**B3.0 foundation 已实现**，独立 QA 结论为 **CONDITIONAL PASS**。本条历史措辞不再表示「禁止启动 B3.0 编码」。  
+- **B3.0 范围**：仅基础架构（Schema/Migration、Provider 抽象、ToolExecutor/Permit/Outbox/Dispatcher/Workspace 数据契约与 fail-closed Docker 占位）。**不包含**真实 Docker 生命周期（create/start/inspect/exec/kill/remove）与真实项目工具执行。  
+- **B3.1a**：尚未完成（Permit Acquire/Reclaim、Apply/Agent 写互斥运行时、Baseline Inspector 门禁等仍属后续阶段）。  
+- **Migration 中途失败回滚**：仍为 **NOT_RUN**（未作为本阶段已验证能力）。  
+- 不扩大审查范围；不改 B1/B2/B4 既有验收结论。  
+- 本轮文档归档修订：不修改产品实现代码、数据库迁移或测试实现。
