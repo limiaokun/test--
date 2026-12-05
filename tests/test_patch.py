@@ -1,3 +1,4 @@
+import os
 import subprocess
 from pathlib import Path
 
@@ -7,10 +8,14 @@ from issue_fix_bot.config import BotConfig
 from issue_fix_bot.patch import (
     NoChangesError,
     PathPolicyError,
+    apply_patch,
+    assert_path_within_repo,
     generate_patch,
     inspect_patch_paths,
+    normalize_repo_path,
     redact_secrets,
     validate_changed_paths,
+    verify_applied_paths,
 )
 
 
@@ -113,10 +118,107 @@ def test_custom_forbidden_path_is_rejected() -> None:
         validate_changed_paths(["secrets/api-key.txt"], config)
 
 
-@pytest.mark.parametrize("path", ["../outside.py", "/absolute.py", "src/../../outside.py"])
+@pytest.mark.parametrize(
+    "path",
+    [
+        "../outside.py",
+        "/absolute.py",
+        "src/../../outside.py",
+        "C:/Windows/system32/x.py",
+        "C:\\Windows\\system32\\x.py",
+        "//server/share/file.py",
+        "\\\\server\\share\\file.py",
+        "~/secrets.py",
+        "src/foo:stream",
+        "src/evil.",
+        "src/\x00bad.py",
+    ],
+)
 def test_unsafe_paths_are_rejected(path: str) -> None:
     with pytest.raises(PathPolicyError, match="unsafe repository path"):
         validate_changed_paths([path], BotConfig())
+
+
+def test_case_insensitive_forbidden_paths_are_rejected() -> None:
+    with pytest.raises(PathPolicyError, match="forbidden path"):
+        validate_changed_paths([".Git/config"], BotConfig())
+    with pytest.raises(PathPolicyError, match="forbidden path"):
+        validate_changed_paths([".ENV.local"], BotConfig())
+
+
+def test_symlink_escape_is_rejected(tmp_path: Path) -> None:
+    repo = init_repo(tmp_path)
+    outside = tmp_path / "outside.txt"
+    outside.write_text("secret\n", encoding="utf-8")
+    link = repo / "src" / "escape"
+    try:
+        link.symlink_to(outside)
+    except OSError as exc:
+        pytest.skip(f"symlink unsupported: {exc}")
+    with pytest.raises(PathPolicyError, match="symlink escapes repository"):
+        assert_path_within_repo(repo, "src/escape")
+    with pytest.raises(PathPolicyError, match="symlink escapes repository"):
+        validate_changed_paths(["src/escape"], BotConfig(), repo_dir=repo)
+
+
+def test_symlink_inside_repo_is_allowed(tmp_path: Path) -> None:
+    repo = init_repo(tmp_path)
+    target = repo / "src" / "app.py"
+    link = repo / "src" / "alias.py"
+    try:
+        link.symlink_to(target)
+    except OSError as exc:
+        pytest.skip(f"symlink unsupported: {exc}")
+    assert assert_path_within_repo(repo, "src/alias.py") == target.resolve()
+    assert validate_changed_paths(["src/alias.py"], BotConfig(), repo_dir=repo) == [
+        "src/alias.py"
+    ]
+
+
+def test_hardlink_is_rejected(tmp_path: Path) -> None:
+    repo = init_repo(tmp_path)
+    original = repo / "src" / "app.py"
+    link = repo / "src" / "hard.py"
+    try:
+        os.link(original, link)
+    except OSError as exc:
+        pytest.skip(f"hardlink unsupported: {exc}")
+    with pytest.raises(PathPolicyError, match="hardlink is not allowed"):
+        assert_path_within_repo(repo, "src/hard.py")
+
+
+def test_normalize_repo_path_accepts_normal_relative() -> None:
+    assert normalize_repo_path("./src/app.py") == "src/app.py"
+    assert normalize_repo_path("src\\app.py") == "src/app.py"
+
+
+def test_apply_patch_revalidates_paths(tmp_path: Path) -> None:
+    repo = init_repo(tmp_path)
+    (repo / "src" / "app.py").write_text("VALUE = 2\n", encoding="utf-8")
+    patch_path = tmp_path / "changes.patch"
+    changed = generate_patch(repo, patch_path, BotConfig())
+    git(repo, "reset", "--hard", "HEAD")
+    git(repo, "clean", "-fd")
+    assert (repo / "src" / "app.py").read_text(encoding="utf-8") == "VALUE = 1\n"
+    assert patch_path.is_file() and patch_path.stat().st_size > 0
+
+    applied = apply_patch(
+        repo,
+        patch_path,
+        config=BotConfig(),
+        expected_paths=changed,
+    )
+    assert applied == ["src/app.py"]
+    assert (repo / "src" / "app.py").read_text(encoding="utf-8") == "VALUE = 2\n"
+    assert verify_applied_paths(repo, ["src/app.py"], BotConfig()) == ["src/app.py"]
+
+
+def test_verify_applied_paths_detects_extra_file(tmp_path: Path) -> None:
+    repo = init_repo(tmp_path)
+    (repo / "src" / "app.py").write_text("VALUE = 2\n", encoding="utf-8")
+    (repo / "README.md").write_text("sneaky\n", encoding="utf-8")
+    with pytest.raises(PathPolicyError, match="post-apply path set mismatch"):
+        verify_applied_paths(repo, ["src/app.py"], BotConfig())
 
 
 def test_redact_secrets_handles_nested_data(monkeypatch) -> None:

@@ -7,6 +7,7 @@ import os
 from collections.abc import Callable
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from typing import Any
 
 from issue_fix_bot.github_events import detect_bot_mode, normalize_issue_comment_payload
@@ -133,6 +134,8 @@ def handle_webhook_delivery(
     secret: str,
     body: bytes,
     headers: dict[str, str],
+    repo_root: Path | None = None,
+    probe_source: str | None = None,
 ) -> WebhookDecision:
     signature = _header(headers, SIGNATURE_HEADER)
     if not verify_signature(secret=secret, body=body, signature_header=signature):
@@ -146,11 +149,27 @@ def handle_webhook_delivery(
         raise ValueError(f"invalid webhook JSON body: {exc}") from exc
     if not isinstance(payload, dict):
         raise ValueError("webhook payload must be a JSON object")
-    return decide_webhook_action(
+    decision = decide_webhook_action(
         event_name=event_name,
         payload=payload,
         delivery_id=delivery_id,
     )
+    if repo_root is not None:
+        try:
+            from issue_fix_bot.webhook_heartbeat import record_webhook_delivery
+
+            record_webhook_delivery(
+                repo_root,
+                event_name=decision.event_name,
+                delivery_id=decision.delivery_id,
+                repository=decision.repository,
+                reason=decision.reason,
+                should_dispatch=decision.should_dispatch,
+                source=probe_source or "webhook",
+            )
+        except Exception:  # noqa: BLE001 - probe must never break webhook handling
+            pass
+    return decision
 
 
 def _header(headers: dict[str, str], name: str) -> str | None:
@@ -161,6 +180,8 @@ def _header(headers: dict[str, str], name: str) -> str | None:
 class WebhookRequestHandler(BaseHTTPRequestHandler):
     secret: str = ""
     on_decision: Callable[[WebhookDecision], None] | None = None
+    repo_root: Path | None = None
+    probe_source: str = "webhook-serve"
 
     def log_message(self, format: str, *args) -> None:  # noqa: A003
         print(f"webhook: {self.address_string()} - {format % args}")
@@ -169,7 +190,23 @@ class WebhookRequestHandler(BaseHTTPRequestHandler):
         if self.path not in {"/", "/health", "/healthz"}:
             self.send_error(404)
             return
-        body = b'{"ok":true}\n'
+        probe: dict[str, Any] = {"ok": True}
+        if self.repo_root is not None:
+            try:
+                from issue_fix_bot.webhook_heartbeat import (
+                    read_webhook_heartbeat,
+                    touch_webhook_heartbeat,
+                )
+
+                touch_webhook_heartbeat(
+                    self.repo_root,
+                    source=self.probe_source,
+                    kind="listener",
+                )
+                probe["webhook"] = read_webhook_heartbeat(self.repo_root)
+            except Exception as exc:  # noqa: BLE001
+                probe["webhook_error"] = str(exc)
+        body = (json.dumps(probe) + "\n").encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
@@ -188,6 +225,8 @@ class WebhookRequestHandler(BaseHTTPRequestHandler):
                 secret=self.secret,
                 body=body,
                 headers=headers,
+                repo_root=self.repo_root,
+                probe_source=self.probe_source,
             )
         except PermissionError:
             self.send_error(401, "invalid signature")
@@ -225,10 +264,26 @@ def serve_webhook(
     port: int,
     secret: str,
     on_decision: Callable[[WebhookDecision], None] | None = None,
+    repo_root: Path | None = None,
+    probe_source: str = "webhook-serve",
+    heartbeat_interval_seconds: float = 30.0,
 ) -> ThreadingHTTPServer:
     class BoundHandler(WebhookRequestHandler):
         pass
 
     BoundHandler.secret = secret
     BoundHandler.on_decision = on_decision
-    return ThreadingHTTPServer((host, port), BoundHandler)
+    BoundHandler.repo_root = Path(repo_root).resolve() if repo_root is not None else None
+    BoundHandler.probe_source = probe_source
+    server = ThreadingHTTPServer((host, port), BoundHandler)
+    if BoundHandler.repo_root is not None:
+        from issue_fix_bot.webhook_heartbeat import WebhookHeartbeatKeeper
+
+        keeper = WebhookHeartbeatKeeper(
+            BoundHandler.repo_root,
+            source=probe_source,
+            interval_seconds=heartbeat_interval_seconds,
+        )
+        keeper.start()
+        server.webhook_heartbeat_keeper = keeper  # type: ignore[attr-defined]
+    return server

@@ -48,6 +48,15 @@ def prepare_run(
         print("event does not require a bot run")
         return 0
 
+    # Platform may stamp model prefs onto repository_dispatch client_payload.
+    platform_blob = payload.get("client_payload")
+    if not isinstance(platform_blob, dict):
+        platform_blob = payload if isinstance(payload, dict) else {}
+    if model_override is None:
+        stamped = platform_blob.get("model")
+        if isinstance(stamped, str) and stamped.strip():
+            model_override = stamped.strip()
+
     client = GitHubClient(token)
     repo = client.get_repo(event.repository)
     issue = client.get_issue(repo, event.issue_number)
@@ -83,6 +92,23 @@ def prepare_run(
         return 0
 
     config = effective.config
+    # Merge optional platform-stamped routing / limits from client_payload.
+    updates: dict = {}
+    fb = platform_blob.get("fallback_models")
+    if isinstance(fb, list) and fb:
+        updates["fallback_models"] = [str(x).strip() for x in fb if str(x).strip()]
+    mm = platform_blob.get("mode_models")
+    if isinstance(mm, dict) and mm:
+        from issue_fix_bot.config import ModeModels
+
+        updates["mode_models"] = ModeModels.model_validate(
+            {**config.mode_models.model_dump(), **mm}
+        )
+    for key in ("cost_limit", "daily_cost_limit", "max_steps", "timeout_seconds"):
+        if key in platform_blob and platform_blob[key] is not None:
+            updates[key] = platform_blob[key]
+    if updates:
+        config = config.model_copy(update=updates)
 
     if config.daily_cost_limit is not None:
         ledger_texts = client.list_cost_ledger_comments(repo)
@@ -151,6 +177,20 @@ def prepare_run(
     )
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(context.model_dump_json(indent=2), encoding="utf-8")
+    # Side-car for platform GHA artifact sync (uploaded with issue-fix-context).
+    platform_task_id = platform_blob.get("platform_task_id")
+    meta = {
+        "platform_task_id": platform_task_id
+        if isinstance(platform_task_id, str) and platform_task_id.strip()
+        else None,
+        "issue_number": event.issue_number,
+        "repository": event.repository,
+        "mode": event.mode,
+    }
+    (output_path.parent / "platform-meta.json").write_text(
+        json.dumps(meta, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
 
     run_link = f"\n\n运行记录：{run_url}" if run_url else ""
     if event.mode == "explain":

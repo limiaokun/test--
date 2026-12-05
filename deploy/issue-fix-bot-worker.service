@@ -1,0 +1,22 @@
+[Unit]
+Description=Issue Fix Bot queue worker
+After=network.target issue-fix-bot.service
+Wants=issue-fix-bot.service
+
+[Service]
+Type=simple
+User=www
+Group=www
+WorkingDirectory=/opt/issue-fix-bot
+EnvironmentFile=/opt/issue-fix-bot/.env
+Environment=PYTHONUNBUFFERED=1
+# Drain file/redis queue jobs (platform Runtime Adapter + Actions dispatch).
+ExecStart=/opt/issue-fix-bot/.venv/bin/python -m issue_fix_bot queue worker --repo-root /opt/issue-fix-bot --poll-interval 2
+Restart=on-failure
+RestartSec=5
+LimitNOFILE=65535
+# Keep headroom beside console on 2G hosts; raise if you run heavier local agents.
+MemoryMax=768M
+
+[Install]
+WantedBy=multi-user.target

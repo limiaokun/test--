@@ -27,6 +27,81 @@ def _status(_args: argparse.Namespace) -> int:
     return 0
 
 
+def _doctor(args: argparse.Namespace) -> int:
+    """REL-021/022: print first-boot / env readiness report."""
+    from issue_fix_bot.platform.bootstrap import create_platform
+    from issue_fix_bot.platform.setup_check import collect_setup_status, format_doctor_report
+
+    repo_root = Path(args.repo_root).resolve()
+    settings, store = create_platform(repo_root=repo_root)
+    if settings is None or store is None:
+        print("platform disabled (ISSUE_FIX_BOT_PLATFORM_ENABLED=0)")
+        return 1
+    status = collect_setup_status(
+        settings=settings,
+        store=store,
+        repo_root=repo_root,
+        check_redis=not args.skip_redis,
+    )
+    print(format_doctor_report(status), end="")
+    return 0 if status.ready else 2
+
+
+def _db_status(args: argparse.Namespace) -> int:
+    from issue_fix_bot.platform.config import load_platform_settings
+    from issue_fix_bot.platform.migrate import format_migration_status, migration_status
+
+    repo_root = Path(args.repo_root).resolve()
+    settings = load_platform_settings(repo_root=repo_root)
+    if not settings.enabled:
+        print("platform disabled")
+        return 1
+    # Read-only: do not open PlatformDB (opening would auto-apply migrations).
+    status = migration_status(settings.db_path)
+    print(format_migration_status(status), end="")
+    return 0 if status.up_to_date else 2
+
+
+def _db_migrate(args: argparse.Namespace) -> int:
+    import json
+
+    from issue_fix_bot.platform.config import load_platform_settings
+    from issue_fix_bot.platform.migrate import upgrade_database
+
+    repo_root = Path(args.repo_root).resolve()
+    settings = load_platform_settings(repo_root=repo_root)
+    if not settings.enabled:
+        print("platform disabled")
+        return 1
+    result = upgrade_database(
+        settings.db_path,
+        do_backup=bool(args.backup),
+        backup_dir=Path(args.backup_dir) if args.backup_dir else None,
+    )
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0 if result.get("ok") else 2
+
+
+def _db_restore(args: argparse.Namespace) -> int:
+    import json
+
+    from issue_fix_bot.platform.config import load_platform_settings
+    from issue_fix_bot.platform.migrate import restore_database
+
+    repo_root = Path(args.repo_root).resolve()
+    settings = load_platform_settings(repo_root=repo_root)
+    if not settings.enabled:
+        print("platform disabled")
+        return 1
+    result = restore_database(
+        Path(args.backup),
+        settings.db_path if args.db_path is None else Path(args.db_path),
+        safety_backup_dir=Path(args.safety_dir) if args.safety_dir else None,
+    )
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0 if result.get("ok") else 2
+
+
 def _token() -> str:
     from issue_fix_bot.github_app import resolve_github_token
 
@@ -34,10 +109,13 @@ def _token() -> str:
 
 
 def _prepare(args: argparse.Namespace) -> int:
+    from issue_fix_bot.platform.provider_config import maybe_apply_platform_provider_env
+
     event_path = Path(args.event_path) if args.event_path else None
     if event_path is None:
         raise RuntimeError("--event-path or GITHUB_EVENT_PATH is required")
     github_output = Path(args.github_output) if args.github_output else None
+    maybe_apply_platform_provider_env(repo_root=Path(args.repo_root))
     return prepare_run(
         event_path=event_path,
         repo_root=Path(args.repo_root),
@@ -66,12 +144,21 @@ def _prepare_ci(args: argparse.Namespace) -> int:
 
 def _agent(args: argparse.Namespace) -> int:
     from issue_fix_bot.agent_runner import run_agent
+    from issue_fix_bot.platform.artifacts import maybe_index_cli_artifacts
+    from issue_fix_bot.platform.provider_config import maybe_apply_platform_provider_env
 
+    maybe_apply_platform_provider_env(repo_root=Path(args.repo_root))
     context = RunContext.model_validate_json(Path(args.context).read_text(encoding="utf-8"))
+    output_dir = Path(args.output_dir)
     result = run_agent(
         context,
         repo_dir=Path(args.repo_root),
-        output_dir=Path(args.output_dir),
+        output_dir=output_dir,
+    )
+    maybe_index_cli_artifacts(
+        artifact_dir=output_dir,
+        repo_root=Path(args.repo_root),
+        context=context,
     )
     print(result.model_dump_json(indent=2))
     return 0 if result.status == "success" else 1
@@ -160,54 +247,67 @@ def _append_cost_footer(message: str, result: AgentResult, daily) -> str:
 
 
 def _publish(args: argparse.Namespace) -> int:
+    from issue_fix_bot.platform.artifacts import maybe_index_cli_artifacts
+
     context = RunContext.model_validate_json(Path(args.context).read_text(encoding="utf-8"))
     if context.mode not in {"fix", "ci_fix"}:
         raise RuntimeError(f"publish requires fix or ci_fix mode, got {context.mode}")
 
-    result = _load_agent_result(Path(args.artifact_dir))
+    artifact_dir = Path(args.artifact_dir)
+    result = _load_agent_result(artifact_dir)
     client = GitHubClient(_token())
     repo = client.get_repo(context.repository)
     issue = client.get_issue(repo, context.issue_number)
     _record_cost(client, context, result)
     daily = _daily_summary(client, context)
 
+    exit_code = 0
     if result.status != "success" or result.test.status == "failed":
         client.post_status(
             issue,
             _append_cost_footer(_failure_message(result, mode="fix"), result, daily),
         )
-        return 0
-
-    try:
-        published = publish_changes(
-            context,
-            result,
-            repo_dir=Path(args.repo_root),
-            artifact_dir=Path(args.artifact_dir),
-            client=client,
-        )
-    except Exception as exc:
-        client.post_status(
-            issue,
-            _append_cost_footer(f"修复已生成，但发布 PR 失败：`{exc}`", result, daily),
-        )
-        return 1
-
-    if published.status == "skipped":
-        message = f"检测到已有 PR，跳过重复发布：{published.pull_request_url}"
     else:
-        prefix = "CI 自动修复已完成" if context.mode == "ci_fix" else "修复已完成"
-        message = f"{prefix}并创建 Draft PR：{published.pull_request_url}\n\n请人工审查后再合并。"
-    client.post_status(issue, _append_cost_footer(message, result, daily))
-    return 0
+        try:
+            published = publish_changes(
+                context,
+                result,
+                repo_dir=Path(args.repo_root),
+                artifact_dir=artifact_dir,
+                client=client,
+            )
+        except Exception as exc:
+            client.post_status(
+                issue,
+                _append_cost_footer(f"修复已生成，但发布 PR 失败：`{exc}`", result, daily),
+            )
+            exit_code = 1
+            published = None
+        if exit_code == 0 and published is not None:
+            if published.status == "skipped":
+                message = f"检测到已有 PR，跳过重复发布：{published.pull_request_url}"
+            else:
+                prefix = "CI 自动修复已完成" if context.mode == "ci_fix" else "修复已完成"
+                message = f"{prefix}并创建 Draft PR：{published.pull_request_url}\n\n请人工审查后再合并。"
+            client.post_status(issue, _append_cost_footer(message, result, daily))
+
+    maybe_index_cli_artifacts(
+        artifact_dir=artifact_dir,
+        repo_root=Path(args.repo_root),
+        context=context,
+    )
+    return exit_code
 
 
 def _reply(args: argparse.Namespace) -> int:
+    from issue_fix_bot.platform.artifacts import maybe_index_cli_artifacts
+
     context = RunContext.model_validate_json(Path(args.context).read_text(encoding="utf-8"))
     if context.mode not in {"explain", "review"}:
         raise RuntimeError(f"reply requires explain or review mode, got {context.mode}")
 
-    result = _load_agent_result(Path(args.artifact_dir))
+    artifact_dir = Path(args.artifact_dir)
+    result = _load_agent_result(artifact_dir)
     client = GitHubClient(_token())
     issue = client.get_issue(client.get_repo(context.repository), context.issue_number)
     _record_cost(client, context, result)
@@ -218,24 +318,29 @@ def _reply(args: argparse.Namespace) -> int:
             issue,
             _append_cost_footer(_failure_message(result, mode=context.mode), result, daily),
         )
-        return 0
-
-    analysis = result.submission.strip() or "（未生成分析内容）"
-    if context.mode == "review":
-        message = (
-            "只读审查完成：\n\n"
-            f"{analysis}\n\n"
-            "---\n"
-            "此回复由 `issue-fix-bot` 的 `@bot review` 生成，未修改仓库代码，也未批准/合并 PR。"
-        )
     else:
-        message = (
-            "只读分析完成：\n\n"
-            f"{analysis}\n\n"
-            "---\n"
-            "此回复由 `issue-fix-bot` 的 `@bot explain` 生成，未修改仓库代码。"
-        )
-    client.post_status(issue, _append_cost_footer(message, result, daily))
+        analysis = result.submission.strip() or "（未生成分析内容）"
+        if context.mode == "review":
+            message = (
+                "只读审查完成：\n\n"
+                f"{analysis}\n\n"
+                "---\n"
+                "此回复由 `issue-fix-bot` 的 `@bot review` 生成，未修改仓库代码，也未批准/合并 PR。"
+            )
+        else:
+            message = (
+                "只读分析完成：\n\n"
+                f"{analysis}\n\n"
+                "---\n"
+                "此回复由 `issue-fix-bot` 的 `@bot explain` 生成，未修改仓库代码。"
+            )
+        client.post_status(issue, _append_cost_footer(message, result, daily))
+
+    maybe_index_cli_artifacts(
+        artifact_dir=artifact_dir,
+        repo_root=Path(args.repo_root),
+        context=context,
+    )
     return 0
 
 
@@ -325,7 +430,13 @@ def _webhook_handle(args: argparse.Namespace) -> int:
         "X-GitHub-Event": args.event,
         "X-GitHub-Delivery": args.delivery or "local",
     }
-    decision = handle_webhook_delivery(secret=secret, body=body, headers=headers)
+    decision = handle_webhook_delivery(
+        secret=secret,
+        body=body,
+        headers=headers,
+        repo_root=Path(args.repo_root),
+        probe_source="webhook-handle",
+    )
     payload = _dispatch_or_enqueue(
         decision,
         repo_root=Path(args.repo_root),
@@ -363,12 +474,17 @@ def _webhook_serve(args: argparse.Namespace) -> int:
         port=args.port,
         secret=secret,
         on_decision=on_decision,
+        repo_root=repo_root,
+        probe_source="webhook-serve",
     )
     print(f"listening on http://{args.host}:{args.port}/webhook")
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         print("shutting down")
+        keeper = getattr(server, "webhook_heartbeat_keeper", None)
+        if keeper is not None:
+            keeper.stop()
         server.shutdown()
     return 0
 
@@ -394,8 +510,10 @@ def _queue_status(args: argparse.Namespace) -> int:
 
 
 def _queue_worker(args: argparse.Namespace) -> int:
+    from issue_fix_bot.platform.logging_setup import configure_logging
     from issue_fix_bot.queue import run_worker
 
+    configure_logging(repo_root=Path(args.repo_root))
     processed = run_worker(
         repo_root=Path(args.repo_root),
         fleet_path=Path(args.fleet) if args.fleet else None,
@@ -412,7 +530,9 @@ def _console_serve(args: argparse.Namespace) -> int:
 
     from issue_fix_bot.auth import AuthDirectory
     from issue_fix_bot.console import serve_console
+    from issue_fix_bot.platform.logging_setup import configure_logging
 
+    configure_logging(repo_root=Path(args.repo_root))
     auth = None
     if args.token_env:
         token = (os.environ.get(args.token_env) or "").strip()
@@ -428,7 +548,11 @@ def _console_serve(args: argparse.Namespace) -> int:
         auth=auth,
     )
     auth_state = "enabled" if auth and auth.enabled else "disabled"
-    print(f"console listening on http://{args.host}:{args.port}/ (auth={auth_state})")
+    from issue_fix_bot.console import resolve_frontend_dist
+
+    dist = resolve_frontend_dist(Path(args.repo_root))
+    ui = f"spa={dist}" if dist else "spa=missing (fallback HTML; run: cd frontend && npm run build)"
+    print(f"console listening on http://{args.host}:{args.port}/ (auth={auth_state}, {ui})")
     try:
         server.serve_forever()
     except KeyboardInterrupt:
@@ -576,6 +700,64 @@ def build_parser() -> argparse.ArgumentParser:
     status_parser = subparsers.add_parser("status", help="print ok if the CLI is ready")
     status_parser.set_defaults(func=_status)
 
+    doctor_parser = subparsers.add_parser(
+        "doctor",
+        help="REL-021/022: check first-boot readiness and env configuration",
+    )
+    doctor_parser.add_argument("--repo-root", default=".")
+    doctor_parser.add_argument(
+        "--skip-redis",
+        action="store_true",
+        help="skip Redis ping even if ISSUE_FIX_BOT_REDIS_URL is set",
+    )
+    doctor_parser.set_defaults(func=_doctor)
+
+    db_parser = subparsers.add_parser(
+        "db",
+        help="REL-024: platform database migration status / upgrade",
+    )
+    db_sub = db_parser.add_subparsers(dest="db_command", required=True)
+    db_status_parser = db_sub.add_parser("status", help="show schema migration ledger")
+    db_status_parser.add_argument("--repo-root", default=".")
+    db_status_parser.set_defaults(func=_db_status)
+    db_migrate_parser = db_sub.add_parser(
+        "migrate",
+        help="apply pending platform schema migrations (idempotent)",
+    )
+    db_migrate_parser.add_argument("--repo-root", default=".")
+    db_migrate_parser.add_argument(
+        "--backup",
+        action="store_true",
+        help="copy SQLite DB before migrating",
+    )
+    db_migrate_parser.add_argument(
+        "--backup-dir",
+        default=None,
+        help="optional backup directory (default: <db-dir>/backups)",
+    )
+    db_migrate_parser.set_defaults(func=_db_migrate)
+    db_restore_parser = db_sub.add_parser(
+        "restore",
+        help="REL-044: restore platform SQLite from a .sqlite3 backup",
+    )
+    db_restore_parser.add_argument("--repo-root", default=".")
+    db_restore_parser.add_argument(
+        "--backup",
+        required=True,
+        help="path to platform-*.sqlite3 backup file",
+    )
+    db_restore_parser.add_argument(
+        "--db-path",
+        default=None,
+        help="override target DB path (default: platform settings db)",
+    )
+    db_restore_parser.add_argument(
+        "--safety-dir",
+        default=None,
+        help="directory for pre-restore safety copy of current DB",
+    )
+    db_restore_parser.set_defaults(func=_db_restore)
+
     prepare_parser = subparsers.add_parser("prepare", help="validate trigger and build run context")
     prepare_parser.add_argument("--event-path", default=os.getenv("GITHUB_EVENT_PATH"))
     prepare_parser.add_argument("--repo-root", default=".")
@@ -618,6 +800,7 @@ def build_parser() -> argparse.ArgumentParser:
     reply_parser = subparsers.add_parser("reply", help="post an explain-mode analysis comment")
     reply_parser.add_argument("--context", required=True)
     reply_parser.add_argument("--artifact-dir", required=True)
+    reply_parser.add_argument("--repo-root", default=".")
     reply_parser.set_defaults(func=_reply)
 
     repos_parser = subparsers.add_parser(

@@ -100,7 +100,7 @@ def test_process_one_job_success(tmp_path: Path, monkeypatch) -> None:
 
     monkeypatch.setattr(
         "issue_fix_bot.dispatch.resolve_token_for_repository",
-        lambda repository, env=None: "token",
+        lambda repository, env=None, installation_id=None: "token",
     )
     done = process_one_job(
         queue,

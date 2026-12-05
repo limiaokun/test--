@@ -17,7 +17,11 @@ def test_build_snapshot_includes_queue_jobs(tmp_path: Path) -> None:
     )
     JobQueue(settings).enqueue(
         repository="owner/repo",
-        client_payload={"action": "created"},
+        client_payload={
+            "action": "created",
+            "issue": {"number": 42, "title": "broken login"},
+            "comment": {"body": "/fix please", "id": 1, "user": {"login": "alice"}},
+        },
         delivery_id="d1",
         reason="dispatch fix",
     )
@@ -57,11 +61,56 @@ def test_build_snapshot_includes_queue_jobs(tmp_path: Path) -> None:
     assert snapshot.fleet["enabled_count"] == 1
     assert snapshot.queue["pending"] == 1
     assert snapshot.jobs[0]["repository"] == "owner/repo"
+    assert snapshot.jobs[0]["issue_number"] == 42
+    assert snapshot.jobs[0]["issue_title"] == "broken login"
+    assert snapshot.jobs[0]["mode"] == "fix"
 
     page = render_console_html(snapshot)
     assert "issue-fix-bot" in page
     assert "owner/repo" in page
+    assert "修复任务" in page
+    assert "仓库覆盖" in page
+    assert "排队中" in page
+    assert "#42" in page
+    assert "推进一次" in page
+    assert "alert(" not in page
+    assert "年" in page
     assert "/api/status" in page
+
+
+def test_console_serves_spa_when_dist_present(tmp_path: Path) -> None:
+    import threading
+    import urllib.request
+
+    from issue_fix_bot.console import serve_console
+
+    dist = tmp_path / "frontend" / "dist"
+    assets = dist / "assets"
+    assets.mkdir(parents=True)
+    (dist / "index.html").write_text(
+        "<!doctype html><html lang='zh-CN'><body>运维控制台SPA</body></html>",
+        encoding="utf-8",
+    )
+    (assets / "app.js").write_text("console.log('ok')", encoding="utf-8")
+
+    server = serve_console(
+        host="127.0.0.1",
+        port=0,
+        repo_root=tmp_path,
+        include_costs=False,
+    )
+    host, port = server.server_address
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        with urllib.request.urlopen(f"http://{host}:{port}/dashboard", timeout=5) as resp:
+            body = resp.read().decode("utf-8")
+        assert "运维控制台SPA" in body
+        with urllib.request.urlopen(f"http://{host}:{port}/assets/app.js", timeout=5) as resp:
+            assert b"console.log" in resp.read()
+    finally:
+        server.shutdown()
+        server.server_close()
 
 
 def test_build_snapshot_records_fleet_error(tmp_path: Path) -> None:

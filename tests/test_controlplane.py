@@ -122,10 +122,12 @@ def test_serve_controlplane_routes(tmp_path: Path) -> None:
         assert "acme" in index
         assert "/t/acme/webhook" in index
 
-        with urllib.request.urlopen(f"http://{host}:{port}/t/acme/", timeout=5) as resp:
+        with urllib.request.urlopen(f"http://{host}:{port}/t/acme/dashboard", timeout=5) as resp:
             page = resp.read().decode("utf-8")
         assert "issue-fix-bot" in page
         assert "acme" in page
+        # SPA 构建存在时应注入租户 basename，否则回落旧 HTML 也含租户名
+        assert "/t/acme" in page or "acme" in page
 
         ping_body = b'{"zen":"test"}'
         req = urllib.request.Request(

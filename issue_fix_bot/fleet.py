@@ -44,6 +44,7 @@ class FleetConfig(BaseModel):
     queue_max_inflight: int = Field(default=2, ge=1, le=32)
     queue_max_attempts: int = Field(default=3, ge=1, le=20)
     queue_retry_backoff_seconds: float = Field(default=5.0, ge=0.1, le=3600)
+    queue_lease_seconds: float = Field(default=120.0, ge=10.0, le=3600)
     defaults: dict[str, Any] = Field(default_factory=dict)
     repositories: dict[str, RepoOverride] = Field(default_factory=dict)
 

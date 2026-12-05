@@ -1,0 +1,42 @@
+# Copy to your target repo as `.github/issue-fix-bot.yml`
+# Docs: ../README.md · Provider: ../docs/PROVIDER_SETUP.md
+
+model: deepseek/deepseek-flash
+fallback_models:
+  - deepseek/deepseek-chat
+mode_models:
+  explain: deepseek/deepseek-flash
+  review: deepseek/deepseek-flash
+
+# Adjust to your project layout
+test_command: pytest -q
+allowed_paths:
+  - "src/**"
+  - "tests/**"
+  - "README.md"
+  - "pyproject.toml"
+forbidden_paths:
+  - ".git/**"
+  - ".github/workflows/**"
+  - ".github/issue-fix-bot.yml"
+  - ".env"
+  - ".env.*"
+  - "**/__pycache__/**"
+  - "**/*.py[cod]"
+  - ".pytest_cache/**"
+  - ".ruff_cache/**"
+
+max_steps: 30
+timeout_seconds: 1800
+cost_limit: 3.0
+daily_cost_limit: 10.0
+
+sandbox: auto
+sandbox_image: issue-fix-bot-sandbox:ci
+sandbox_network: none
+max_patch_bytes: 2000000
+
+ci_fix_enabled: true
+ci_fix_workflow_name: CI
+ci_fix_branches:
+  - main

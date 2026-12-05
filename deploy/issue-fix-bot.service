@@ -1,0 +1,19 @@
+[Unit]
+Description=Issue Fix Bot console
+After=network.target
+
+[Service]
+Type=simple
+User=www
+Group=www
+WorkingDirectory=/opt/issue-fix-bot
+EnvironmentFile=/opt/issue-fix-bot/.env
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/issue-fix-bot/.venv/bin/python -m issue_fix_bot console serve --host 0.0.0.0 --port 8788 --repo-root /opt/issue-fix-bot
+Restart=on-failure
+RestartSec=5
+LimitNOFILE=65535
+MemoryMax=768M
+
+[Install]
+WantedBy=multi-user.target

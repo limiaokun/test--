@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
+from pathlib import Path
 
 from github import Auth, GithubIntegration
 
@@ -24,8 +25,10 @@ class InstalledRepository:
 
 def normalize_private_key(private_key: str) -> str:
     key = private_key.strip()
-    if "\\n" in key and "-----BEGIN" in key:
-        key = key.replace("\\n", "\n")
+    if "-----BEGIN" in key:
+        # dotenv / shell often leave literal \n or \\n sequences
+        while "\\n" in key:
+            key = key.replace("\\n", "\n")
     return key
 
 
@@ -37,6 +40,13 @@ def load_app_credentials_from_env(
     private_key = (
         source.get("ISSUE_FIX_BOT_APP_PRIVATE_KEY") or source.get("GITHUB_APP_PRIVATE_KEY") or ""
     ).strip()
+    key_file = (
+        source.get("ISSUE_FIX_BOT_APP_PRIVATE_KEY_FILE")
+        or source.get("GITHUB_APP_PRIVATE_KEY_FILE")
+        or ""
+    ).strip()
+    if key_file and not private_key:
+        private_key = Path(key_file).expanduser().read_text(encoding="utf-8")
     if not app_id_raw or not private_key:
         return None
     installation_raw = (
@@ -68,20 +78,28 @@ def mint_installation_token(credentials: GitHubAppCredentials) -> str:
     return access.token
 
 
-def mint_token_for_repository(credentials: GitHubAppCredentials, repository: str) -> str:
+def mint_token_for_repository(
+    credentials: GitHubAppCredentials,
+    repository: str,
+    *,
+    installation_id: int | None = None,
+) -> str:
     """Mint an installation token scoped to the installation that owns repository."""
     if "/" not in repository:
         raise ValueError(f"repository must be owner/name, got {repository!r}")
-    owner, name = repository.split("/", 1)
     auth = Auth.AppAuth(credentials.app_id, credentials.private_key)
     integration = GithubIntegration(auth=auth)
-    installation_id = integration.get_repo_installation(owner, name).id
+    if installation_id is None:
+        owner, name = repository.split("/", 1)
+        installation_id = integration.get_repo_installation(owner, name).id
     return integration.get_access_token(installation_id).token
 
 
 def resolve_token_for_repository(
     repository: str,
     env: dict[str, str] | None = None,
+    *,
+    installation_id: int | None = None,
 ) -> str:
     """Prefer explicit GITHUB_TOKEN; otherwise mint an App token for this repository."""
     source = os.environ if env is None else env
@@ -94,6 +112,10 @@ def resolve_token_for_repository(
             "GITHUB_TOKEN is required, or set ISSUE_FIX_BOT_APP_ID and "
             "ISSUE_FIX_BOT_APP_PRIVATE_KEY"
         )
+    if installation_id is not None:
+        from dataclasses import replace
+
+        return mint_installation_token(replace(credentials, installation_id=installation_id))
     return mint_token_for_repository(credentials, repository)
 
 

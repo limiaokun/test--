@@ -144,6 +144,21 @@ def run_agent(context: RunContext, repo_dir: Path, output_dir: Path) -> AgentRes
     total_calls = 0
     used_model = candidates[0]
     switch_notes: list[str] = []
+    sandbox_lease_id: str | None = None
+    try:
+        from issue_fix_bot.platform.artifacts import resolve_platform_task_id
+        from issue_fix_bot.sandbox_lease import start_sandbox_lease
+
+        lease = start_sandbox_lease(
+            repo_dir,
+            mode=sandbox_mode,
+            task_id=resolve_platform_task_id(context=context),
+            lease_seconds=max(float(context.config.timeout_seconds), 120.0),
+            meta={"repository": context.repository},
+        )
+        sandbox_lease_id = str(lease.get("id") or "") or None
+    except Exception:  # noqa: BLE001 - lease must never break agent
+        sandbox_lease_id = None
 
     try:
         for index, model_name in enumerate(candidates):
@@ -192,6 +207,11 @@ def run_agent(context: RunContext, repo_dir: Path, output_dir: Path) -> AgentRes
     finally:
         with contextlib.suppress(Exception):
             environment.cleanup()
+        if sandbox_lease_id:
+            with contextlib.suppress(Exception):
+                from issue_fix_bot.sandbox_lease import release_sandbox_lease
+
+                release_sandbox_lease(repo_dir, sandbox_lease_id)
         _save_sanitized_log(raw_log_path, log_path)
 
     cost_info = CostInfo(
@@ -234,6 +254,19 @@ def run_agent(context: RunContext, repo_dir: Path, output_dir: Path) -> AgentRes
     if error is None and not readonly_mode:
         try:
             changed_files = generate_patch(repo_dir, patch_path, context.config)
+            # EXE-026: re-validate patch / paths / secrets after generation.
+            from issue_fix_bot.artifact_validate import validate_execution_artifacts
+
+            validation = validate_execution_artifacts(
+                repo_dir=repo_dir,
+                artifact_dir=output_dir,
+                config=context.config,
+                base_commit=context.base_sha if context.base_sha and set(context.base_sha) != {"0"} else None,
+                expected_paths=changed_files,
+                require_patch=True,
+            )
+            if not validation.ok:
+                error = f"ArtifactValidationError: {validation.error}"
         except Exception as exc:
             error = f"{type(exc).__name__}: {exc}"
 
@@ -271,16 +304,12 @@ def run_agent(context: RunContext, repo_dir: Path, output_dir: Path) -> AgentRes
     (output_dir / "cost-report.json").write_text(
         cost_info.model_dump_json(indent=2), encoding="utf-8"
     )
+    from issue_fix_bot.sandbox import sandbox_hardening_report
+
+    sandbox_report = sandbox_hardening_report(context.config, mode=sandbox_mode)
+    sandbox_report["lease_id"] = sandbox_lease_id
     (output_dir / "sandbox-report.json").write_text(
-        json.dumps(
-            {
-                "mode": sandbox_mode,
-                "requested": context.config.sandbox,
-                "image": context.config.sandbox_image if sandbox_mode == "docker" else None,
-                "network": context.config.sandbox_network if sandbox_mode == "docker" else None,
-            },
-            indent=2,
-        ),
+        json.dumps(sandbox_report, indent=2),
         encoding="utf-8",
     )
     (output_dir / "model-report.json").write_text(

@@ -13,6 +13,10 @@ from issue_fix_bot.queue import (
     _iso,
     _parse_iso,
     _utc_now,
+    assign_lease,
+    clear_lease,
+    job_from_dict,
+    reclaim_expired_leases_for,
 )
 
 
@@ -58,13 +62,13 @@ class RedisJobQueue:
         raw = self.client.hget(self._jobs_key(), job_id)
         if not raw:
             return None
-        return QueueJob(**json.loads(raw))
+        return job_from_dict(json.loads(raw))
 
     def list_jobs(self) -> list[QueueJob]:
         jobs: list[QueueJob] = []
         for raw in self.client.hvals(self._jobs_key()):
             try:
-                jobs.append(QueueJob(**json.loads(raw)))
+                jobs.append(job_from_dict(json.loads(raw)))
             except (TypeError, ValueError, json.JSONDecodeError):
                 continue
         jobs.sort(key=lambda item: item.created_at)
@@ -135,6 +139,7 @@ class RedisJobQueue:
             job = candidates[0]
             job.status = "running"
             job.attempts += 1
+            assign_lease(job, lease_seconds=self.settings.lease_seconds, now=now)
             self.save(job)
             return job
 
@@ -143,6 +148,7 @@ class RedisJobQueue:
         job.reason = reason
         job.last_error = None
         job.next_attempt_at = None
+        clear_lease(job)
         self.save(job)
 
     def mark_failure(self, job: QueueJob, *, error: str) -> None:
@@ -156,4 +162,8 @@ class RedisJobQueue:
             job.status = "failed"
             job.next_attempt_at = _iso(_utc_now() + timedelta(seconds=delay))
             job.reason = f"retry scheduled in {delay:.1f}s"
+        clear_lease(job)
         self.save(job)
+
+    def reclaim_expired_leases(self, *, now: datetime | None = None) -> list[QueueJob]:
+        return reclaim_expired_leases_for(self, now=now)

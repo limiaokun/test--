@@ -104,7 +104,9 @@ def publish_changes(
     if not patch_path.exists():
         raise PublishError(f"patch artifact not found: {patch_path}")
     patch_paths = inspect_patch_paths(repo_dir, patch_path)
-    validated_paths = validate_changed_paths(patch_paths, context.config)
+    validated_paths = validate_changed_paths(
+        patch_paths, context.config, repo_dir=repo_dir
+    )
     if set(validated_paths) != set(result.changed_files):
         raise PublishError("patch contents do not match the agent result")
 
@@ -125,7 +127,12 @@ def publish_changes(
     )
 
     _git_text(repo_dir, "checkout", "-b", branch)
-    apply_patch(repo_dir, patch_path)
+    apply_patch(
+        repo_dir,
+        patch_path,
+        config=context.config,
+        expected_paths=validated_paths,
+    )
     _git_text(repo_dir, "config", "user.name", "issue-fix-bot")
     _git_text(repo_dir, "config", "user.email", "issue-fix-bot@users.noreply.github.com")
     _git_text(repo_dir, "add", "-A")

@@ -1,0 +1,10 @@
+﻿queue_enabled: true
+queue_backend: file
+queue_directory: .issue-fix-bot/queue
+queue_max_inflight: 2
+queue_max_attempts: 3
+queue_retry_backoff_seconds: 5.0
+fleet_daily_cost_limit: 50.0
+require_allowlist: false
+defaults:
+  daily_cost_limit: 10.0

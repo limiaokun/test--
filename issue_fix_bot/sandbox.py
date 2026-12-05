@@ -23,12 +23,20 @@ WORKSPACE_IN_CONTAINER = "/workspace"
 _BLOCKED_COMMAND_RE = re.compile(
     r"(?is)("
     r"\bsudo\b"
-    r"|\b(docker|podman|nerdctl)\b"
+    r"|\b(docker|podman|nerdctl|kubectl|crictl)\b"
     r"|/var/run/docker\.sock"
     r"|\bchmod\s+(?:-R\s+)?777\b"
     r"|\b(curl|wget)\b[^|;]*\|\s*(?:ba)?sh\b"
+    r"|\b(curl|wget|python|python3|node)\b[^\n|;]*"
+    r"(?:169\.254\.169\.254|metadata\.google\.internal|metadata\.azure\.com)"
     r"|\bnc\b[^|;]*\s-e\b"
-    r"|/(?:etc/shadow|root/\.ssh)\b"
+    r"|\bncat\b[^|;]*\s(?:-e|--exec)\b"
+    r"|/(?:etc/(?:shadow|passwd|sudoers)|root/\.ssh)\b"
+    r"|\brm\s+(?:-[a-zA-Z]*\s+)*/(?:\s|$|\*)"
+    r"|\b(mkfs|iptables|nft|mount|umount|losetup|useradd|usermod|passwd)\b"
+    r"|\bdd\b[^\n|;]*\bof=/dev/"
+    r"|/(?:proc/sys/kernel|sys/firmware)\b"
+    r"|\bpowershell\b[^\n|;]*(?:DownloadString|IEX|Invoke-Expression|FromBase64String)"
     r")"
 )
 
@@ -119,24 +127,33 @@ def _blocked_execute_result(reason: str) -> dict[str, Any]:
 
 
 class SafeLocalEnvironment(LocalEnvironment):
+    """Local sandbox with EXE-023 permission injection + EXE-025 kill-on-timeout."""
+
+    def __init__(self, *args: Any, bot_config: BotConfig | None = None, **kwargs: Any):
+        super().__init__(*args, **kwargs)
+        self._bot_config = bot_config
+
     def get_template_vars(self, **kwargs) -> dict:
         values = super().get_template_vars(**kwargs)
         return {key: value for key, value in values.items() if not is_secret_env_key(key)}
 
     def execute(self, action: dict, cwd: str = "", *, timeout: int | None = None) -> dict:
+        from issue_fix_bot.sandbox_policy import command_permission_blocked_reason
+
         command = str(action.get("command", ""))
-        reason = command_blocked_reason(command)
+        reason = command_permission_blocked_reason(command, config=self._bot_config)
         if reason:
             return _blocked_execute_result(reason)
 
         run_cwd = cwd or self.config.cwd or os.getcwd()
         args, shell = shell_invocation(command)
+        env = sanitized_env(self.config.env)
         process = subprocess.Popen(
             args,
             shell=shell,
             text=True,
             cwd=run_cwd,
-            env=sanitized_env(self.config.env),
+            env=env,
             encoding="utf-8",
             errors="replace",
             stdout=subprocess.PIPE,
@@ -151,13 +168,7 @@ class SafeLocalEnvironment(LocalEnvironment):
                 "exception_info": "",
             }
         except Exception as exc:
-            try:
-                if os.name == "posix":
-                    os.killpg(process.pid, signal.SIGKILL)
-                else:
-                    process.kill()
-            except ProcessLookupError:
-                pass
+            self._kill_process_tree(process)
             stdout, _ = process.communicate()
             output = {
                 "output": sanitize_text(stdout or ""),
@@ -167,18 +178,33 @@ class SafeLocalEnvironment(LocalEnvironment):
         self._check_finished(output)
         return output
 
+    def _kill_process_tree(self, process: subprocess.Popen[str]) -> None:
+        try:
+            if os.name == "posix":
+                os.killpg(process.pid, signal.SIGKILL)
+            else:
+                process.kill()
+        except ProcessLookupError:
+            pass
+
     def cleanup(self) -> None:
         return None
 
 
 class SafeDockerEnvironment(DockerEnvironment):
+    def __init__(self, *args: Any, bot_config: BotConfig | None = None, **kwargs: Any):
+        super().__init__(*args, **kwargs)
+        self._bot_config = bot_config
+
     def get_template_vars(self, **kwargs) -> dict:
         values = super().get_template_vars(**kwargs)
         return {key: value for key, value in values.items() if not is_secret_env_key(key)}
 
     def execute(self, action: dict, cwd: str = "", *, timeout: int | None = None) -> dict:
+        from issue_fix_bot.sandbox_policy import command_permission_blocked_reason
+
         command = str(action.get("command", ""))
-        reason = command_blocked_reason(command)
+        reason = command_permission_blocked_reason(command, config=self._bot_config)
         if reason:
             return _blocked_execute_result(reason)
         result = super().execute(action, cwd=cwd, timeout=timeout)
@@ -187,8 +213,32 @@ class SafeDockerEnvironment(DockerEnvironment):
             result["exception_info"] = sanitize_text(str(result["exception_info"]))
         return result
 
+    def cleanup(self) -> None:
+        # Prefer parent cleanup (stops container); swallow errors so agent finally always runs.
+        try:
+            super().cleanup()
+        except Exception:  # noqa: BLE001
+            return None
 
-def _docker_run_args(repo_dir: Path, *, network: str) -> list[str]:
+
+def resolve_sandbox_user(config: BotConfig) -> str | None:
+    """Return docker --user value, or None to keep the image default."""
+    raw = (config.sandbox_user or "").strip()
+    if not raw or raw.lower() in {"none", "default", "image"}:
+        return None
+    if raw.lower() == "host":
+        if os.name == "nt":
+            # Docker Desktop on Windows does not map host UIDs the same way.
+            return "65534:65534"
+        try:
+            return f"{os.getuid()}:{os.getgid()}"
+        except AttributeError:
+            return "65534:65534"
+    return raw
+
+
+def build_docker_run_args(repo_dir: Path, config: BotConfig) -> list[str]:
+    """Hardened docker run flags for the agent workspace container."""
     repo = str(repo_dir.resolve())
     args = [
         "--rm",
@@ -196,17 +246,45 @@ def _docker_run_args(repo_dir: Path, *, network: str) -> list[str]:
         WORKSPACE_IN_CONTAINER,
         "-v",
         f"{repo}:{WORKSPACE_IN_CONTAINER}",
-        f"--network={network}",
+        f"--network={config.sandbox_network}",
         "--security-opt",
         "no-new-privileges",
+        "--cap-drop",
+        "ALL",
+        f"--memory={int(config.sandbox_memory_mb)}m",
+        f"--cpus={float(config.sandbox_cpus)}",
+        f"--pids-limit={int(config.sandbox_pids_limit)}",
     ]
+    user = resolve_sandbox_user(config)
+    if user:
+        args.extend(["--user", user])
+    if config.sandbox_read_only_root:
+        args.extend(
+            [
+                "--read-only",
+                "--tmpfs",
+                "/tmp:rw,noexec,nosuid,size=256m",
+                "--tmpfs",
+                "/var/tmp:rw,noexec,nosuid,size=64m",
+            ]
+        )
     uv_path = shutil.which("uv")
     if uv_path:
         args.extend(["-v", f"{uv_path}:/usr/local/bin/uv:ro"])
     return args
 
 
-def _docker_env() -> dict[str, str]:
+def _docker_run_args(repo_dir: Path, *, network: str) -> list[str]:
+    # Back-compat shim for older call sites / tests.
+    return build_docker_run_args(
+        repo_dir,
+        BotConfig(sandbox_network=network),  # type: ignore[arg-type]
+    )
+
+
+def _docker_env(config: BotConfig) -> dict[str, str]:
+    from issue_fix_bot.sandbox_policy import build_permission_profile, permission_env_vars
+
     path_parts = [
         f"{WORKSPACE_IN_CONTAINER}/.venv/bin",
         "/usr/local/bin",
@@ -218,29 +296,89 @@ def _docker_env() -> dict[str, str]:
         "PATH": ":".join(path_parts),
         "PYTHONDONTWRITEBYTECODE": "1",
     }
-    for key in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "http_proxy", "https_proxy"):
-        value = os.environ.get(key)
-        if value and not is_secret_env_key(key):
-            env[key] = value
+    env.update(permission_env_vars(build_permission_profile(config)))
+    if config.sandbox_forward_proxy and config.sandbox_network != "none":
+        for key in (
+            "HTTP_PROXY",
+            "HTTPS_PROXY",
+            "ALL_PROXY",
+            "NO_PROXY",
+            "http_proxy",
+            "https_proxy",
+            "no_proxy",
+        ):
+            value = os.environ.get(key)
+            if value and not is_secret_env_key(key):
+                env[key] = value
     return env
+
+
+def sandbox_hardening_report(
+    config: BotConfig,
+    *,
+    mode: ResolvedSandbox,
+) -> dict[str, Any]:
+    from issue_fix_bot.sandbox_policy import build_permission_profile
+
+    profile = build_permission_profile(config)
+    return {
+        "mode": mode,
+        "requested": config.sandbox,
+        "image": config.sandbox_image if mode == "docker" else None,
+        "network": config.sandbox_network if mode == "docker" else None,
+        "memory_mb": config.sandbox_memory_mb if mode == "docker" else None,
+        "cpus": config.sandbox_cpus if mode == "docker" else None,
+        "pids_limit": config.sandbox_pids_limit if mode == "docker" else None,
+        "read_only_root": config.sandbox_read_only_root if mode == "docker" else None,
+        "forward_proxy": bool(config.sandbox_forward_proxy) if mode == "docker" else None,
+        "user": resolve_sandbox_user(config) if mode == "docker" else None,
+        "command_policy": profile.get("command_policy") or "blocklist",
+        "permissions": profile,
+        "defaults": {
+            "network_default_deny": config.sandbox_network == "none",
+            "cap_drop_all": mode == "docker",
+            "no_new_privileges": mode == "docker",
+            "non_root_user": bool(resolve_sandbox_user(config)) if mode == "docker" else False,
+        },
+    }
 
 
 def create_environment(
     config: BotConfig, repo_dir: Path
 ) -> tuple[SandboxEnvironment, ResolvedSandbox]:
+    from issue_fix_bot.sandbox_policy import (
+        build_permission_profile,
+        permission_env_vars,
+        write_permission_profile,
+    )
+
     mode = resolve_sandbox_mode(config)
     timeout = min(120, config.timeout_seconds)
+    profile = build_permission_profile(config)
+    write_permission_profile(repo_dir, profile)
+    policy_env = permission_env_vars(profile)
+
     if mode == "local":
-        return SafeLocalEnvironment(cwd=str(repo_dir), timeout=timeout), mode
+        merged_env = {**policy_env}
+        return (
+            SafeLocalEnvironment(
+                cwd=str(repo_dir),
+                timeout=timeout,
+                env=merged_env,
+                bot_config=config,
+            ),
+            mode,
+        )
 
     (repo_dir / ".issue-fix-bot" / "home").mkdir(parents=True, exist_ok=True)
     environment = SafeDockerEnvironment(
         image=config.sandbox_image,
         cwd=WORKSPACE_IN_CONTAINER,
         timeout=timeout,
-        env=_docker_env(),
+        env=_docker_env(config),
         forward_env=[],
-        run_args=_docker_run_args(repo_dir, network=config.sandbox_network),
+        run_args=build_docker_run_args(repo_dir, config),
         container_timeout=f"{max(config.timeout_seconds // 60, 1)}m",
+        bot_config=config,
     )
     return environment, mode

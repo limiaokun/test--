@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security vulnerability (email)
+    url: mailto:3148375996@qq.com
+    about: 请勿公开披露未修复漏洞；按仓库 SECURITY.md 私密报告。
+  - name: Commercial licensing (email)
+    url: mailto:3148375996@qq.com
+    about: 商业授权申请见 COMMERCIAL.md（非正式合同）。

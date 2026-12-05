@@ -1,0 +1,26 @@
+# Copy to `.github/issue-fix-bot.fleet.yml` on the dispatch host (or mount in Compose).
+# Merge order: BotConfig defaults < fleet.defaults < repo yml < repositories.*.settings
+
+require_allowlist: false
+fleet_daily_cost_limit: 50.0
+
+queue_enabled: true
+queue_backend: file
+queue_directory: .issue-fix-bot/queue
+queue_max_inflight: 2
+queue_max_attempts: 3
+queue_retry_backoff_seconds: 5.0
+# For Compose redis worker, prefer deploy/compose.fleet.yml instead.
+
+defaults:
+  daily_cost_limit: 10.0
+  cost_limit: 3.0
+
+repositories:
+  # Replace with real owner/name
+  owner/demo-ifb:
+    enabled: true
+    settings:
+      cost_limit: 2.0
+  owner/disabled-repo:
+    enabled: false

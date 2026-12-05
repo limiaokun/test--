@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "A small maintainer-triggered GitHub Issue to Draft PR bot"
 readme = "README.md"
 requires-python = ">=3.11"
+license = { text = "PolyForm-Noncommercial-1.0.0" }
 dependencies = [
   "PyGithub>=2.6,<3",
   "PyYAML>=6.0.2,<7",
@@ -11,6 +12,7 @@ dependencies = [
   "python-dotenv>=1.0,<2",
   "mini-swe-agent>=2.0,<3",
   "pathspec>=0.12,<1",
+  "cryptography>=42,<47",
 ]
 
 [project.scripts]

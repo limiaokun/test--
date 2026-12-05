@@ -1,0 +1,30 @@
+{
+  "nodes": [
+    {
+      "id": "agent_1",
+      "kind": "agent",
+      "role": "coder",
+      "label": "Coder"
+    },
+    {
+      "id": "quality_1",
+      "kind": "quality",
+      "label": "Quality gate"
+    },
+    {
+      "id": "delivery_1",
+      "kind": "delivery",
+      "label": "Draft PR delivery"
+    },
+    {
+      "id": "end_1",
+      "kind": "end",
+      "label": "Done"
+    }
+  ],
+  "edges": [
+    { "from": "agent_1", "to": "quality_1" },
+    { "from": "quality_1", "to": "delivery_1" },
+    { "from": "delivery_1", "to": "end_1" }
+  ]
+}

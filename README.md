@@ -1,24 +1,72 @@
 # Issue Fix Bot
 
-一个面向 GitHub 仓库的 Issue 机器人 MVP（单仓运行；可选多仓 fleet 策略）：
+**自托管** AI GitHub Issue / PR / CI 助手：在你自己的机器或 GitHub Actions 里跑 Agent，改动只以 **Draft PR** 或评论落地，**不自动合并、不托管你的 GitHub 凭证、不代付模型费用**。
 
-- `@bot fix this`：读取 Issue、修改代码、运行测试，并创建 Draft PR 供人工审查。
-- `@bot explain`：只读分析代码，把结论回复到 Issue，不改仓库、不建 PR。
-- `@bot review`：在 PR 评论触发只读审查，回复审查意见（不批准/合并）。
-- CI 失败自动修复：监听名为 `CI` 的 workflow 在配置分支（默认 `main`）失败后，拉取失败日志、自动修复并开 Draft PR。
-- CLI 健康检查：`issue-fix-bot ping` 输出 `pong`，`issue-fix-bot status` 输出 `ok`。
+## 能做什么
 
-## 核心流程
+- `@bot fix this`：读 Issue → 改代码 → 跑测试 → Draft PR  
+- `@bot explain`：只读分析，回复 Issue（不改仓）  
+- `@bot review`：PR 评论触发只读审查  
+- CI 失败自动修复：监听名为 `CI` 的 workflow 失败后开 Draft PR  
+- **可选平台控制台**：OAuth 登录、绑仓、任务/工作流/Skills、成本与审计  
 
-1. `prepare` / `prepare-ci`：识别 Issue 触发或 CI 失败事件，校验权限/配置，生成运行上下文。
-2. `agent`：在只读 GitHub 权限的独立作业中运行 `mini-swe-agent`。
-   - `fix` / `ci_fix`：生成补丁并执行测试。
-   - `explain`：只读检查代码并产出分析文本；若工作区被改动则失败。
-3. 收尾作业按模式分流：
-   - `publish`（`fix` / `ci_fix`）：校验补丁、推送分支并创建 Draft PR。
-   - `reply`（`explain` / `review`）：把分析或审查结果发回评论。
+技术栈概览：Python 3.11+ · uv · SQLite 平台库 · 可选 Redis 队列 · Docker Compose / systemd · 前端 SPA · LiteLLM · mini-swe-agent  
 
-Agent 作业不接收 GitHub 写令牌，checkout 不持久化凭据，Shell 命令会移除名称包含 `KEY`、`TOKEN`、`SECRET`、`PASSWORD`、`CREDENTIAL` 的环境变量，命令输出也会在返回模型前脱敏。
+## 明确不做
+
+- 不自动合并 PR、不自动部署生产  
+- Agent 产出必须人工审查  
+- 不提供商业 SaaS 代管；密钥与费用由你自备  
+
+## 两条使用路径
+
+| 路径 | 适合 | 入口 |
+| --- | --- | --- |
+| **A. 自托管平台** | 要 Web 控制台、多仓绑定、队列 worker | [deploy/INSTALL.md](deploy/INSTALL.md) |
+| **B. 仅 GitHub Actions** | 拷进目标仓当机器人跑 | 下文「GitHub Actions」 |
+
+最快试平台（Compose）：
+
+```bash
+cp deploy/compose.env.example .env   # 填 SESSION_SECRET / OAuth / 模型 Key
+bash deploy/compose-up.sh
+curl -fsS http://127.0.0.1:8788/health
+# 浏览器打开 → GitHub 登录（首个账号=管理员）→ 装 App → 绑仓 → 配模型
+```
+
+运维与配置文档：
+
+| 文档 | 内容 |
+| --- | --- |
+| [deploy/INSTALL.md](deploy/INSTALL.md) | **安装总览**（Compose / 宝塔 / 仅 Actions） |
+| [deploy/INIT.md](deploy/INIT.md) | 首次启动与管理员 |
+| [deploy/COMPOSE.md](deploy/COMPOSE.md) | Compose 拓扑与沙箱风险 |
+| [deploy/UPGRADE.md](deploy/UPGRADE.md) | 升级与 DB 迁移 |
+| [deploy/LOGGING.md](deploy/LOGGING.md) | `/health` `/ready` 与日志 |
+| [docs/GITHUB_APP_SETUP.md](docs/GITHUB_APP_SETUP.md) | OAuth + GitHub App |
+| [docs/PROVIDER_SETUP.md](docs/PROVIDER_SETUP.md) | 模型 Provider |
+| [docs/SKILLS_GUIDE.md](docs/SKILLS_GUIDE.md) | Skills 开发与授权 |
+| [docs/WORKFLOW_GUIDE.md](docs/WORKFLOW_GUIDE.md) | Workflow 使用 |
+| [examples/README.md](examples/README.md) | Demo 与示例配置 |
+| [deploy/ACCEPTANCE.md](deploy/ACCEPTANCE.md) | 发布验收（REL-040～045） |
+| [docs/FEATURES.md](docs/FEATURES.md) | 功能清单 |
+| [docs/MVP_SCOPE.md](docs/MVP_SCOPE.md) | MVP 范围 |
+
+```bash
+uv run issue-fix-bot doctor --repo-root .
+uv run issue-fix-bot db status --repo-root .
+uv run python scripts/accept_install.py --base-url http://127.0.0.1:8788
+uv run python scripts/accept_release.py --base-url http://127.0.0.1:8788
+curl -fsS http://127.0.0.1:8788/ready
+```
+
+## 核心流程（Actions / CLI）
+
+1. `prepare` / `prepare-ci`：识别触发、校验权限、生成运行上下文。  
+2. `agent`：在尽量隔离的环境跑 `mini-swe-agent`（fix 出补丁；explain/review 只读）。  
+3. `publish` 开 Draft PR，或 `reply` 回评论。  
+
+Agent 作业不接收 GitHub 写令牌；Shell 会剥离名称含 `KEY`/`TOKEN`/`SECRET` 等的环境变量，并对输出脱敏。
 
 ## 本地开发
 
@@ -27,14 +75,14 @@ Agent 作业不接收 GitHub 写令牌，checkout 不持久化凭据，Shell 命
 ```bash
 uv sync --all-extras --dev
 cp .env.example .env
-# 在 .env 中填写 DEEPSEEK_API_KEY
+# 填写 DEEPSEEK_API_KEY；平台模式再填 OAuth 等，见 .env.example
 uv run issue-fix-bot --help
 uv run issue-fix-bot status
 uv run ruff check .
 uv run pytest
 ```
 
-默认模型为 `deepseek/deepseek-flash`。DeepSeek 官方 API 使用 `deepseek-flash` 别名，当前映射到 DeepSeek-V4.1-Flash-1017；LiteLLM 需要 provider 前缀。本地 `.env` 会覆盖同名环境变量，GitHub Actions 中仍从 Secrets 注入密钥。
+默认模型为 `deepseek/deepseek-flash`（LiteLLM 需 provider 前缀）。本地 `.env` 覆盖同名环境变量；Actions 从 Secrets 注入。细节见 [docs/PROVIDER_SETUP.md](docs/PROVIDER_SETUP.md)。
 
 ### 本地代理（Windows）
 
@@ -76,7 +124,7 @@ cost_limit: 3.0
 daily_cost_limit: 10.0
 sandbox: auto
 sandbox_image: issue-fix-bot-sandbox:ci
-sandbox_network: bridge
+sandbox_network: none
 max_patch_bytes: 2000000
 ```
 
@@ -98,21 +146,16 @@ max_patch_bytes: 2000000
 
 ## GitHub App（可选）
 
-未配置 App 时行为与从前一致，继续使用 `secrets.GITHUB_TOKEN`。配置后，`prepare` / `publish` / `reply` 会优先使用 App installation token，便于后续多仓安装与更清晰的权限边界。
+未配置 App 时继续使用 `secrets.GITHUB_TOKEN`。配置后，`prepare` / `publish` / `reply` 优先用 App installation token。
 
-1. 在 GitHub 创建 GitHub App（Repository permissions 建议）：
-   - Contents: Read and write
-   - Issues: Read and write
-   - Pull requests: Read and write
-   - Actions: Read（CI 修复拉日志需要）
-2. 生成并下载 Private Key；记下 App ID。
-3. 将 App 安装到目标仓库。
-4. 在仓库 Secrets 中添加：
-   - `ISSUE_FIX_BOT_APP_ID`
-   - `ISSUE_FIX_BOT_APP_PRIVATE_KEY`（PEM 全文；多行可保留，或把换行写成 `\n`）
-   - （可选）`ISSUE_FIX_BOT_APP_INSTALLATION_ID`；本地若无此值，需同时提供 `GITHUB_REPOSITORY=owner/repo` 以便自动查找安装。
+**完整步骤（含平台 OAuth + 权限表）见 [docs/GITHUB_APP_SETUP.md](docs/GITHUB_APP_SETUP.md)。** 精简版：
 
-本地也可不设 `GITHUB_TOKEN`，只靠上述 App 环境变量调用 API。
+1. 创建 GitHub App：Contents / Issues / PRs 读写；Actions 读。  
+2. 下载 Private Key，记下 App ID（平台模式再设 `APP_SLUG`）。  
+3. 安装到目标仓库。  
+4. Secrets / `.env`：`ISSUE_FIX_BOT_APP_ID`、`ISSUE_FIX_BOT_APP_PRIVATE_KEY`（或 `_FILE`）、可选 `INSTALLATION_ID`。  
+
+本地可不设 `GITHUB_TOKEN`，只靠 App 环境变量调 API。
 
 ## 多仓库（最小版）
 
@@ -250,12 +293,11 @@ uv run issue-fix-bot agent \
 - 测试失败时不会创建 PR，并在 Issue 中说明失败原因和脱敏后的测试输出。
 - Agent 默认优先在 Docker 沙箱中执行命令；本地模式仍不是严格沙箱。只应在一次性目录、容器或临时 CI runner 中运行，不要指向不可信的自托管 runner。
 
-## 不做
+## 许可证与贡献
 
-- 自动合并或部署
-- 商业托管 SaaS / 完整账号体系（自托管 token 多操作员鉴权已提供最小版）
-- SQS/云厂商队列 SaaS（可选 Redis 队列后端已提供最小版）
-- 多 Agent 协作
-- Kubernetes 和生产监控
+- **Source Available**：根目录 [LICENSE](LICENSE) 为 **PolyForm Noncommercial 1.0.0**（非 OSI Open Source）。  
+- 非商业使用按许可证；**商业用途**见 [COMMERCIAL.md](COMMERCIAL.md)。  
+- 贡献：[CONTRIBUTING.md](CONTRIBUTING.md)；安全漏洞报告：[SECURITY.md](SECURITY.md)。  
+- 变更记录：[CHANGELOG.md](CHANGELOG.md)。  
 
-详细范围见 [MVP_SCOPE.md](MVP_SCOPE.md)。
+详细产品范围见 [docs/MVP_SCOPE.md](docs/MVP_SCOPE.md)；功能对照见 [docs/FEATURES.md](docs/FEATURES.md)。

@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import pytest
+
 from issue_fix_bot.dispatch import (
     DispatchPlan,
     collect_fleet_status,
@@ -8,6 +10,23 @@ from issue_fix_bot.dispatch import (
 )
 from issue_fix_bot.github_app import GitHubAppCredentials, InstalledRepository
 from issue_fix_bot.webhook import WebhookDecision
+
+
+@pytest.fixture(autouse=True)
+def _disable_platform_bindings(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fleet-only tests should not pick up a developer platform SQLite allowlist."""
+    monkeypatch.setattr(
+        "issue_fix_bot.dispatch.open_platform_store",
+        lambda repo_root, env=None: None,
+    )
+    monkeypatch.setattr(
+        "issue_fix_bot.dispatch.platform_allowlist_active",
+        lambda repo_root, env=None, store=None: False,
+    )
+    monkeypatch.setattr(
+        "issue_fix_bot.dispatch.list_all_enabled_bindings",
+        lambda store: [],
+    )
 
 
 def _write_fleet(tmp_path: Path, text: str) -> Path:
@@ -94,7 +113,7 @@ def test_execute_dispatch_calls_client(tmp_path: Path, monkeypatch) -> None:
 
     monkeypatch.setattr(
         "issue_fix_bot.dispatch.resolve_token_for_repository",
-        lambda repository, env=None: "token",
+        lambda repository, env=None, **kwargs: "token",
     )
     decision = WebhookDecision(
         should_dispatch=True,
@@ -121,7 +140,7 @@ def test_collect_fleet_status(tmp_path: Path, monkeypatch) -> None:
     )
     monkeypatch.setattr(
         "issue_fix_bot.dispatch.load_app_credentials_from_env",
-        lambda: GitHubAppCredentials(app_id=1, private_key="pem"),
+        lambda env=None: GitHubAppCredentials(app_id=1, private_key="pem"),
     )
 
     def fake_list(_creds):
@@ -137,12 +156,14 @@ def test_collect_fleet_status(tmp_path: Path, monkeypatch) -> None:
         def get_repo(self, full_name: str) -> object:
             return object()
 
-        def list_cost_ledger_comments(self, repo: object, *, limit: int = 200) -> list[str]:
+        def list_cost_ledger_comments(
+            self, repo: object, *, limit: int = 200, create_if_missing: bool = True
+        ) -> list[str]:
             return []
 
     monkeypatch.setattr(
         "issue_fix_bot.dispatch.resolve_token_for_repository",
-        lambda repository, env=None: "token",
+        lambda repository, env=None, **kwargs: "token",
     )
     report = collect_fleet_status(
         repo_root=tmp_path,

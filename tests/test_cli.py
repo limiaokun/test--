@@ -279,6 +279,9 @@ def test_repos_show_prints_effective_config(tmp_path: Path, capsys) -> None:
 
 
 def test_repos_list_requires_app_credentials(monkeypatch, capsys) -> None:
+    # main() calls load_dotenv(override=True), so clearing env alone is not enough
+    # when a local .env contains App credentials.
+    monkeypatch.setattr(cli, "load_dotenv", lambda *args, **kwargs: False)
     monkeypatch.delenv("ISSUE_FIX_BOT_APP_ID", raising=False)
     monkeypatch.delenv("ISSUE_FIX_BOT_APP_PRIVATE_KEY", raising=False)
     monkeypatch.delenv("GITHUB_APP_ID", raising=False)

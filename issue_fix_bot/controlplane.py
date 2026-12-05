@@ -16,7 +16,15 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from issue_fix_bot import __version__
 from issue_fix_bot.auth import AuthDirectory, authenticate_request, unauthorized_headers
-from issue_fix_bot.console import build_console_snapshot, render_console_html
+from issue_fix_bot.console import (
+    build_console_snapshot,
+    render_console_html,
+    render_spa_index,
+    resolve_frontend_dist,
+    try_serve_frontend_file,
+)
+from issue_fix_bot.platform.bootstrap import create_platform
+from issue_fix_bot.platform.http_api import handle_platform_request
 from issue_fix_bot.queue import enqueue_webhook_decision, load_queue_settings, run_worker
 from issue_fix_bot.webhook import handle_webhook_delivery
 
@@ -202,6 +210,8 @@ def handle_tenant_webhook(
         secret=tenant.webhook_secret,
         body=body,
         headers=headers,
+        repo_root=tenant.repo_root,
+        probe_source=f"controlplane:{tenant.id}",
     )
     if not decision.should_dispatch:
         return {
@@ -274,7 +284,7 @@ def render_tenant_index(tenants: dict[str, TenantRuntime]) -> str:
         rows.append(
             "<tr>"
             f"<td><code>{html.escape(tenant_id)}</code></td>"
-            f"<td><a href='/t/{html.escape(tenant_id)}/'>console</a></td>"
+            f"<td><a href='/t/{html.escape(tenant_id)}/dashboard'>控制台</a></td>"
             f"<td><code>/t/{html.escape(tenant_id)}/webhook</code></td>"
             "</tr>"
         )
@@ -307,9 +317,9 @@ def render_tenant_index(tenants: dict[str, TenantRuntime]) -> str:
 <body>
   <main>
     <h1>issue-fix-bot control plane</h1>
-    <p class="sub">multi-tenant webhook + console · v{html.escape(__version__)}</p>
+    <p class="sub">多租户 Webhook + 控制台 · v{html.escape(__version__)}</p>
     <table>
-      <thead><tr><th>tenant</th><th>console</th><th>webhook</th></tr></thead>
+      <thead><tr><th>租户</th><th>控制台</th><th>Webhook</th></tr></thead>
       <tbody>{"".join(rows)}</tbody>
     </table>
   </main>
@@ -318,12 +328,69 @@ def render_tenant_index(tenants: dict[str, TenantRuntime]) -> str:
 """
 
 
+_PLATFORM_PREFIXES = (
+    "/api/auth/",
+    "/api/github/",
+    "/api/repositories",
+    "/api/tasks",
+    "/api/settings",
+    "/api/overview",
+    "/api/audit-logs",
+)
+
+
 class ControlPlaneHandler(BaseHTTPRequestHandler):
     tenants: dict[str, TenantRuntime] = {}
     auth: AuthDirectory | None = None
+    platform_settings = None
+    platform_store = None
+    platform_repo_root: Path | None = None
 
     def log_message(self, format: str, *args) -> None:  # noqa: A003
         print(f"controlplane: {self.address_string()} - {format % args}")
+
+    def _platform_enabled(self) -> bool:
+        return self.platform_settings is not None and self.platform_store is not None
+
+    def _is_platform_path(self, path: str) -> bool:
+        return any(path == p or path.startswith(p) for p in _PLATFORM_PREFIXES)
+
+    def _dispatch_platform(self, method: str, remainder_with_query: str) -> bool:
+        if not self._platform_enabled():
+            return False
+        parsed = urlparse(remainder_with_query)
+        if not self._is_platform_path(parsed.path):
+            return False
+        length = int(self.headers.get("Content-Length") or "0")
+        body = (
+            self.rfile.read(length)
+            if length > 0 and method in {"POST", "PUT", "PATCH"}
+            else b""
+        )
+        response = handle_platform_request(
+            method=method,
+            path=remainder_with_query,
+            headers={key: value for key, value in self.headers.items()},
+            body=body,
+            settings=self.platform_settings,
+            store=self.platform_store,
+            repo_root=self.platform_repo_root,
+        )
+        if response is None:
+            return False
+        if response.redirect_to:
+            headers = {"Location": response.redirect_to}
+            if response.headers:
+                headers.update(response.headers)
+            self._send(response.status, b"", "text/plain; charset=utf-8", extra_headers=headers)
+            return True
+        self._send(
+            response.status,
+            response.body,
+            response.content_type,
+            extra_headers=response.headers,
+        )
+        return True
 
     def _send(
         self,
@@ -388,44 +455,140 @@ class ControlPlaneHandler(BaseHTTPRequestHandler):
         if tenant is None:
             self.send_error(404, "unknown tenant")
             return
-        if remainder in {"/", "/index.html", "/api/status"}:
-            operator = self._authorize_console()
-            if operator is None:
+
+        query = urlparse(self.path).query
+        remainder_q = remainder + (f"?{query}" if query else "")
+        if self._dispatch_platform("GET", remainder_q):
+            return
+
+        dist = resolve_frontend_dist(tenant.repo_root)
+        basename = f"/t/{tenant_id}"
+        headers = {key: value for key, value in self.headers.items()}
+
+        if remainder == "/api/status":
+            platform_block = {"enabled": False, "authenticated": False}
+            if self._platform_enabled():
+                from issue_fix_bot.platform.http_api import platform_me_payload, resolve_context
+
+                ctx = resolve_context(
+                    headers=headers,
+                    settings=self.platform_settings,
+                    store=self.platform_store,
+                )
+                platform_block = {"enabled": True, **platform_me_payload(ctx)}
+            platform_user = bool(platform_block.get("authenticated"))
+            operator = authenticate_request(headers, self.auth)
+            if operator is None and not platform_user:
+                self._send(
+                    401,
+                    b'{"error":"unauthorized"}\n',
+                    "application/json; charset=utf-8",
+                    extra_headers=unauthorized_headers(),
+                )
                 return
             snapshot = build_console_snapshot(
                 repo_root=tenant.repo_root,
                 fleet_path=tenant.fleet_path,
                 include_costs=tenant.include_costs,
             )
-            if remainder == "/api/status":
-                payload = {
-                    **snapshot.to_dict(),
-                    "tenant": tenant_id,
-                    "operator": operator,
-                }
+            payload = {
+                **snapshot.to_dict(),
+                "tenant": tenant_id,
+                "operator": operator
+                or (platform_block.get("user") or {}).get("login")
+                or "anonymous",
+                "platform": platform_block,
+            }
+            self._send(
+                200,
+                (json.dumps(payload, indent=2, ensure_ascii=False) + "\n").encode("utf-8"),
+                "application/json; charset=utf-8",
+            )
+            return
+
+        if self._platform_enabled() and (
+            remainder.startswith("/assets/")
+            or remainder.startswith("/favicon")
+            or not remainder.startswith("/api/")
+        ):
+            if remainder.startswith("/assets/") or remainder.startswith("/favicon"):
+                if dist is not None:
+                    served = try_serve_frontend_file(dist, remainder)
+                    if served is not None:
+                        body, content_type = served
+                        self._send(200, body, content_type)
+                        return
+                self.send_error(404)
+                return
+            if dist is not None:
                 self._send(
                     200,
-                    (json.dumps(payload, indent=2) + "\n").encode("utf-8"),
-                    "application/json; charset=utf-8",
+                    render_spa_index(dist, basename=basename),
+                    "text/html; charset=utf-8",
                 )
                 return
-            page = (
-                render_console_html(snapshot, operator=operator)
-                .replace(
-                    'href="/api/status"',
-                    f'href="/t/{tenant_id}/api/status"',
-                )
-                .replace(
-                    'fetch("/api/queue/worker-once"',
-                    f'fetch("/t/{tenant_id}/api/queue/worker-once"',
-                )
+
+        operator = self._authorize_console()
+        if operator is None:
+            return
+
+        if remainder.startswith("/assets/") or remainder.startswith("/favicon"):
+            if dist is not None:
+                served = try_serve_frontend_file(dist, remainder)
+                if served is not None:
+                    body, content_type = served
+                    self._send(200, body, content_type)
+                    return
+            self.send_error(404)
+            return
+
+        if dist is not None:
+            self._send(
+                200,
+                render_spa_index(dist, basename=basename),
+                "text/html; charset=utf-8",
             )
-            tenant_title = (
-                "<h1>issue-fix-bot "
-                f"<span style='color:#8b9aab'>/ {html.escape(tenant_id)}</span></h1>"
+            return
+
+        snapshot = build_console_snapshot(
+            repo_root=tenant.repo_root,
+            fleet_path=tenant.fleet_path,
+            include_costs=tenant.include_costs,
+        )
+        page = (
+            render_console_html(snapshot, operator=operator)
+            .replace(
+                'href="/api/status"',
+                f'href="/t/{tenant_id}/api/status"',
             )
-            page = page.replace("<h1>issue-fix-bot</h1>", tenant_title)
-            self._send(200, page.encode("utf-8"), "text/html; charset=utf-8")
+            .replace(
+                'fetch("/api/queue/worker-once"',
+                f'fetch("/t/{tenant_id}/api/queue/worker-once"',
+            )
+        )
+        tenant_title = (
+            "<h1>issue-fix-bot "
+            "<span style='color:#8b9aab'>/ "
+            + html.escape(tenant_id)
+            + "</span></h1>"
+        )
+        page = page.replace("<h1>issue-fix-bot</h1>", tenant_title)
+        self._send(200, page.encode("utf-8"), "text/html; charset=utf-8")
+
+    def do_PUT(self) -> None:  # noqa: N802
+        tenant_id, remainder = self._parse_tenant_path()
+        if tenant_id is None:
+            # Platform settings live on console-style paths too
+            query = urlparse(self.path).query
+            path = urlparse(self.path).path
+            remainder_q = path + (f"?{query}" if query else "")
+            if self._dispatch_platform("PUT", remainder_q):
+                return
+            self.send_error(404)
+            return
+        query = urlparse(self.path).query
+        remainder_q = remainder + (f"?{query}" if query else "")
+        if self._dispatch_platform("PUT", remainder_q):
             return
         self.send_error(404)
 
@@ -437,6 +600,11 @@ class ControlPlaneHandler(BaseHTTPRequestHandler):
         tenant = self.tenants.get(tenant_id)
         if tenant is None:
             self.send_error(404, "unknown tenant")
+            return
+
+        query = urlparse(self.path).query
+        remainder_q = remainder + (f"?{query}" if query else "")
+        if self._dispatch_platform("POST", remainder_q):
             return
 
         if remainder in {"/webhook", "/github/webhook"}:
@@ -476,6 +644,40 @@ class ControlPlaneHandler(BaseHTTPRequestHandler):
                 }
             )
             self._send(200, (raw + "\n").encode("utf-8"), "application/json; charset=utf-8")
+            return
+
+        if remainder == "/api/queue/drain-pending":
+            operator = self._authorize_console()
+            if operator is None:
+                return
+            length = int(self.headers.get("Content-Length") or 0)
+            raw_body = self.rfile.read(length) if length > 0 else b"{}"
+            try:
+                payload = json.loads(raw_body.decode("utf-8") or "{}")
+            except json.JSONDecodeError:
+                self._send(
+                    400,
+                    b'{"error":"invalid_json"}\n',
+                    "application/json; charset=utf-8",
+                )
+                return
+            if not isinstance(payload, dict):
+                payload = {}
+            from issue_fix_bot.queue import drain_pending_jobs
+
+            result = drain_pending_jobs(
+                repo_root=tenant.repo_root,
+                fleet_path=tenant.fleet_path,
+                include_failed=bool(payload.get("include_failed", True)),
+                reason=str(payload.get("reason") or "drained by operator"),
+            )
+            result["tenant"] = tenant_id
+            result["operator"] = operator
+            self._send(
+                200,
+                (json.dumps(result, ensure_ascii=False) + "\n").encode("utf-8"),
+                "application/json; charset=utf-8",
+            )
             return
 
         self.send_error(404)
@@ -520,7 +722,28 @@ def serve_controlplane(
 
     BoundHandler.tenants = tenants
     BoundHandler.auth = auth
+    settings, store = create_platform(repo_root=base_dir, env=env)
+    BoundHandler.platform_settings = settings
+    BoundHandler.platform_store = store
+    BoundHandler.platform_repo_root = base_dir
     server = ThreadingHTTPServer((config.host, config.port), BoundHandler)
+    from issue_fix_bot.webhook_heartbeat import WebhookHeartbeatKeeper
+
+    keepers: list[WebhookHeartbeatKeeper] = []
+    seen_roots: set[Path] = set()
+    for tenant in tenants.values():
+        root = Path(tenant.repo_root).resolve()
+        if root in seen_roots:
+            continue
+        seen_roots.add(root)
+        keeper = WebhookHeartbeatKeeper(
+            root,
+            source=f"controlplane:{tenant.id}",
+            interval_seconds=30.0,
+        )
+        keeper.start()
+        keepers.append(keeper)
+    server.webhook_heartbeat_keepers = keepers  # type: ignore[attr-defined]
     stop_event = threading.Event()
     worker = threading.Thread(
         target=_worker_loop,

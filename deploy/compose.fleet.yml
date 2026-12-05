@@ -1,0 +1,16 @@
+# Fleet overlay used by docker compose (queue on Redis).
+require_allowlist: false
+fleet_daily_cost_limit: 50.0
+
+queue_enabled: true
+queue_backend: redis
+queue_directory: .issue-fix-bot/queue
+# URL comes from ISSUE_FIX_BOT_REDIS_URL in compose.
+queue_redis_prefix: issue-fix-bot
+queue_max_inflight: 2
+queue_max_attempts: 3
+queue_retry_backoff_seconds: 5.0
+
+defaults:
+  daily_cost_limit: 10.0
+  sandbox: local

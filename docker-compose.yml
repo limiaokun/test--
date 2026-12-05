@@ -1,0 +1,78 @@
+# Issue Fix Bot V1 self-host topology (REL-020).
+# SQLite remains the platform DB in V1; Redis backs the dispatch queue.
+# Sandbox Manager is intentionally NOT given Docker socket access by default
+# (see deploy/COMPOSE.md).
+
+services:
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "60", "1", "--loglevel", "warning"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  console:
+    build: .
+    image: issue-fix-bot:local
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      ISSUE_FIX_BOT_PLATFORM_ENABLED: "1"
+      ISSUE_FIX_BOT_REDIS_URL: redis://redis:6379/0
+      ISSUE_FIX_BOT_PLATFORM_DB: /app/.issue-fix-bot/platform.sqlite3
+    volumes:
+      - ifb_data:/app/.issue-fix-bot
+      - ./secrets:/app/secrets:ro
+      - ./deploy/compose.fleet.yml:/app/.github/issue-fix-bot.fleet.yml:ro
+    ports:
+      - "${IFB_HTTP_PORT:-8788}:8788"
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8788/health"]
+      interval: 20s
+      timeout: 5s
+      start_period: 25s
+      retries: 5
+
+  worker:
+    image: issue-fix-bot:local
+    build: .
+    restart: unless-stopped
+    command:
+      [
+        "python",
+        "-m",
+        "issue_fix_bot",
+        "queue",
+        "worker",
+        "--repo-root",
+        "/app",
+      ]
+    env_file:
+      - .env
+    environment:
+      ISSUE_FIX_BOT_PLATFORM_ENABLED: "1"
+      ISSUE_FIX_BOT_REDIS_URL: redis://redis:6379/0
+      ISSUE_FIX_BOT_PLATFORM_DB: /app/.issue-fix-bot/platform.sqlite3
+      ISSUE_FIX_BOT_SANDBOX_COLLECT_ONLY: "${ISSUE_FIX_BOT_SANDBOX_COLLECT_ONLY:-1}"
+    volumes:
+      - ifb_data:/app/.issue-fix-bot
+      - ./secrets:/app/secrets:ro
+      - ./deploy/compose.fleet.yml:/app/.github/issue-fix-bot.fleet.yml:ro
+    depends_on:
+      redis:
+        condition: service_healthy
+      console:
+        condition: service_healthy
+
+volumes:
+  ifb_data:
+  redis_data:

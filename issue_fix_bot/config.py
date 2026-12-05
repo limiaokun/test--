@@ -44,7 +44,16 @@ class BotConfig(BaseModel):
     daily_cost_limit: float | None = Field(default=10.0, ge=0.1, le=1000)
     sandbox: Literal["auto", "local", "docker"] = "auto"
     sandbox_image: str = "issue-fix-bot-sandbox:ci"
-    sandbox_network: Literal["bridge", "none"] = "bridge"
+    # Default deny outbound network inside the agent container.
+    sandbox_network: Literal["bridge", "none"] = "none"
+    sandbox_memory_mb: int = Field(default=2048, ge=256, le=32768)
+    sandbox_cpus: float = Field(default=2.0, gt=0.1, le=32.0)
+    sandbox_pids_limit: int = Field(default=256, ge=32, le=10000)
+    sandbox_read_only_root: bool = True
+    sandbox_forward_proxy: bool = False
+    # Docker --user: "host" = current uid:gid on POSIX; "none" = image default;
+    # otherwise pass through (e.g. "1000:1000" or "65534:65534").
+    sandbox_user: str = "host"
     max_patch_bytes: int = Field(default=2_000_000, ge=1024, le=20_000_000)
     max_comment_chars: int = Field(default=20_000, ge=1000, le=60_000)
     ci_fix_enabled: bool = True

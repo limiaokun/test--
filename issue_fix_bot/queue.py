@@ -2,10 +2,11 @@ from __future__ import annotations
 
 import json
 import os
+import socket
 import threading
 import time
 import uuid
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, fields
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal, Protocol
@@ -30,6 +31,50 @@ def _parse_iso(value: str) -> datetime:
     return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
+def _default_worker_id() -> str:
+    return f"{socket.gethostname()}:{os.getpid()}"
+
+
+def job_from_dict(data: dict[str, Any]) -> QueueJob:
+    allowed = {item.name for item in fields(QueueJob)}
+    return QueueJob(**{key: value for key, value in data.items() if key in allowed})
+
+
+def assign_lease(
+    job: QueueJob,
+    *,
+    lease_seconds: float,
+    worker_id: str | None = None,
+    now: datetime | None = None,
+) -> QueueJob:
+    current = now or _utc_now()
+    job.worker_id = worker_id or _default_worker_id()
+    job.started_at = job.started_at or _iso(current)
+    job.last_heartbeat_at = _iso(current)
+    job.lease_expires_at = _iso(current + timedelta(seconds=max(10.0, float(lease_seconds))))
+    return job
+
+
+def clear_lease(job: QueueJob) -> QueueJob:
+    job.worker_id = None
+    job.lease_expires_at = None
+    job.last_heartbeat_at = None
+    # keep started_at for history
+    return job
+
+
+def touch_lease(
+    job: QueueJob,
+    *,
+    lease_seconds: float,
+    now: datetime | None = None,
+) -> QueueJob:
+    current = now or _utc_now()
+    job.last_heartbeat_at = _iso(current)
+    job.lease_expires_at = _iso(current + timedelta(seconds=max(10.0, float(lease_seconds))))
+    return job
+
+
 @dataclass
 class QueueJob:
     id: str
@@ -44,6 +89,10 @@ class QueueJob:
     next_attempt_at: str | None = None
     last_error: str | None = None
     reason: str = ""
+    worker_id: str | None = None
+    started_at: str | None = None
+    last_heartbeat_at: str | None = None
+    lease_expires_at: str | None = None
 
     @classmethod
     def create(
@@ -79,6 +128,7 @@ class QueueSettings:
     max_inflight: int = 2
     max_attempts: int = 3
     retry_backoff_seconds: float = 5.0
+    lease_seconds: float = 120.0
 
     @classmethod
     def from_fleet(cls, fleet: FleetConfig, *, repo_root: Path) -> QueueSettings:
@@ -97,6 +147,7 @@ class QueueSettings:
             max_inflight=fleet.queue_max_inflight,
             max_attempts=fleet.queue_max_attempts,
             retry_backoff_seconds=fleet.queue_retry_backoff_seconds,
+            lease_seconds=fleet.queue_lease_seconds,
         )
 
 
@@ -131,6 +182,7 @@ class JobQueueProtocol(Protocol):
     def claim_next(self, *, now: datetime | None = None) -> QueueJob | None: ...
     def mark_succeeded(self, job: QueueJob, *, reason: str) -> None: ...
     def mark_failure(self, job: QueueJob, *, error: str) -> None: ...
+    def reclaim_expired_leases(self, *, now: datetime | None = None) -> list[QueueJob]: ...
 
 
 class JobQueue:
@@ -158,13 +210,13 @@ class JobQueue:
         if not path.exists():
             return None
         data = json.loads(path.read_text(encoding="utf-8"))
-        return QueueJob(**data)
+        return job_from_dict(data)
 
     def list_jobs(self) -> list[QueueJob]:
         jobs: list[QueueJob] = []
         for path in sorted(self.jobs_dir.glob("*.json")):
             try:
-                jobs.append(QueueJob(**json.loads(path.read_text(encoding="utf-8"))))
+                jobs.append(job_from_dict(json.loads(path.read_text(encoding="utf-8"))))
             except (OSError, json.JSONDecodeError, TypeError, ValueError):
                 continue
         return jobs
@@ -233,6 +285,7 @@ class JobQueue:
             job = candidates[0]
             job.status = "running"
             job.attempts += 1
+            assign_lease(job, lease_seconds=self.settings.lease_seconds, now=now)
             self.save(job)
             return job
 
@@ -241,6 +294,7 @@ class JobQueue:
         job.reason = reason
         job.last_error = None
         job.next_attempt_at = None
+        clear_lease(job)
         self.save(job)
 
     def mark_failure(self, job: QueueJob, *, error: str) -> None:
@@ -254,7 +308,55 @@ class JobQueue:
             job.status = "failed"
             job.next_attempt_at = _iso(_utc_now() + timedelta(seconds=delay))
             job.reason = f"retry scheduled in {delay:.1f}s"
+        clear_lease(job)
         self.save(job)
+
+    def reclaim_expired_leases(self, *, now: datetime | None = None) -> list[QueueJob]:
+        return reclaim_expired_leases_for(self, now=now)
+
+
+def reclaim_expired_leases_for(
+    queue: JobQueueProtocol,
+    *,
+    now: datetime | None = None,
+) -> list[QueueJob]:
+    """Move running jobs with expired leases back to failed/dead for retry."""
+    current = now or _utc_now()
+    reclaimed: list[QueueJob] = []
+    for job in list(queue.list_jobs()):
+        if job.status != "running":
+            continue
+        expires = job.lease_expires_at
+        if expires:
+            try:
+                if _parse_iso(expires) > current:
+                    continue
+            except ValueError:
+                pass
+        elif job.updated_at:
+            # Legacy running jobs without lease: treat as expired after lease_seconds.
+            try:
+                if _parse_iso(job.updated_at) + timedelta(
+                    seconds=queue.settings.lease_seconds
+                ) > current:
+                    continue
+            except ValueError:
+                pass
+        queue.mark_failure(
+            job,
+            error=f"lease expired (worker={job.worker_id or 'unknown'})",
+        )
+        reclaimed.append(job)
+    return reclaimed
+
+
+# Back-compat alias used by run_worker / API
+def reclaim_expired_leases(
+    queue: JobQueueProtocol,
+    *,
+    now: datetime | None = None,
+) -> list[QueueJob]:
+    return reclaim_expired_leases_for(queue, now=now)
 
 
 def load_queue_settings(*, repo_root: Path, fleet_path: Path | None = None) -> QueueSettings:
@@ -297,12 +399,25 @@ def enqueue_webhook_decision(
         raise PermissionError(plan.reason)
     settings = load_queue_settings(repo_root=repo_root, fleet_path=fleet_path)
     q = queue or create_job_queue(settings)
-    return q.enqueue(
+    from issue_fix_bot.platform.provider_config import apply_provider_to_payload_for_repo
+
+    merged_payload = apply_provider_to_payload_for_repo(
+        repo_root=repo_root,
         repository=decision.repository,
-        client_payload=decision.client_payload,
+        payload=dict(decision.client_payload),
+    )
+    job = q.enqueue(
+        repository=decision.repository,
+        client_payload=merged_payload,
         delivery_id=decision.delivery_id,
         reason=decision.reason,
     )
+    from issue_fix_bot.platform.tasks import stamp_platform_task_id, sync_task_from_queue_job
+
+    stamped = stamp_platform_task_id(job)
+    q.save(stamped)
+    sync_task_from_queue_job(stamped, repo_root=repo_root)
+    return stamped
 
 
 def process_one_job(
@@ -316,30 +431,54 @@ def process_one_job(
     job = queue.claim_next()
     if job is None:
         return None
-    decision = WebhookDecision(
-        should_dispatch=True,
-        event_name="issue_comment",
-        delivery_id=job.delivery_id,
-        repository=job.repository,
-        reason=job.reason or "queued dispatch",
-        client_payload=job.client_payload,
-    )
+    touch_lease(job, lease_seconds=queue.settings.lease_seconds)
+    queue.save(job)
+    from issue_fix_bot.platform.tasks import sync_task_from_queue_job
+
+    sync_task_from_queue_job(job, repo_root=repo_root)
     try:
-        result = execute_dispatch(
-            decision,
-            repo_root=repo_root,
-            fleet_path=fleet_path,
-            dry_run=False,
-            client_factory=client_factory,
-            token_env=token_env,
+        from issue_fix_bot.platform.execution_runner import (
+            is_local_sandbox_job,
+            run_local_sandbox_job,
         )
-        if result.dispatched:
-            queue.mark_succeeded(job, reason=result.reason)
+
+        if is_local_sandbox_job(job.client_payload):
+            local = run_local_sandbox_job(
+                job,
+                repo_root=repo_root,
+                fleet_path=fleet_path,
+                env=token_env,
+            )
+            if local.ok:
+                queue.mark_succeeded(job, reason=local.reason)
+            else:
+                queue.mark_failure(job, error=local.reason)
         else:
-            queue.mark_failure(job, error=result.reason)
+            decision = WebhookDecision(
+                should_dispatch=True,
+                event_name="issue_comment",
+                delivery_id=job.delivery_id,
+                repository=job.repository,
+                reason=job.reason or "queued dispatch",
+                client_payload=job.client_payload,
+            )
+            result = execute_dispatch(
+                decision,
+                repo_root=repo_root,
+                fleet_path=fleet_path,
+                dry_run=False,
+                client_factory=client_factory,
+                token_env=token_env,
+            )
+            if result.dispatched:
+                queue.mark_succeeded(job, reason=result.reason)
+            else:
+                queue.mark_failure(job, error=result.reason)
     except Exception as exc:  # noqa: BLE001 - failures become retries
         queue.mark_failure(job, error=f"{type(exc).__name__}: {exc}")
-    return queue.load(job.id) or job
+    final = queue.load(job.id) or job
+    sync_task_from_queue_job(final, repo_root=repo_root)
+    return final
 
 
 def run_worker(
@@ -352,10 +491,29 @@ def run_worker(
     queue: JobQueueProtocol | None = None,
     token_env: dict[str, str] | None = None,
 ) -> int:
+    from issue_fix_bot.worker_heartbeat import touch_worker_heartbeat
+
     settings = load_queue_settings(repo_root=repo_root, fleet_path=fleet_path)
     q = queue or create_job_queue(settings)
     processed = 0
+    source = "worker-once" if once else "worker-loop"
     while True:
+        touch_worker_heartbeat(
+            repo_root,
+            source=source,
+            processed=processed,
+        )
+        reclaimed = reclaim_expired_leases(q)
+        if reclaimed:
+            print(f"queue reclaimed {len(reclaimed)} expired lease(s)")
+            try:
+                from issue_fix_bot.platform.recovery import sync_jobs_to_platform
+
+                synced = sync_jobs_to_platform(reclaimed, repo_root=repo_root)
+                if synced:
+                    print(f"platform synced {len(synced)} recovered task(s)")
+            except Exception as exc:  # noqa: BLE001 - never break worker
+                print(f"warning: platform recover sync failed: {type(exc).__name__}: {exc}")
         job = process_one_job(
             q,
             repo_root=repo_root,
@@ -369,9 +527,49 @@ def run_worker(
             time.sleep(poll_interval)
             continue
         processed += 1
+        touch_worker_heartbeat(
+            repo_root,
+            source=source,
+            processed=processed,
+            extra={"last_job_id": job.id, "last_job_status": job.status},
+        )
         print(
             f"queue job={job.id} repo={job.repository} status={job.status} "
             f"attempts={job.attempts} reason={job.reason or job.last_error or ''}"
         )
         if once:
             return processed
+
+
+def drain_pending_jobs(
+    *,
+    repo_root: Path,
+    fleet_path: Path | None = None,
+    queue: JobQueueProtocol | None = None,
+    include_failed: bool = True,
+    reason: str = "drained by operator",
+) -> dict[str, Any]:
+    """Mark pending (and optionally failed) jobs as dead; sync platform tasks."""
+    settings = load_queue_settings(repo_root=repo_root, fleet_path=fleet_path)
+    q = queue or create_job_queue(settings)
+    statuses = {"pending", "failed"} if include_failed else {"pending"}
+    drained: list[str] = []
+    for job in list(q.list_jobs()):
+        if job.status not in statuses:
+            continue
+        job.status = "dead"
+        job.last_error = reason
+        job.reason = reason
+        job.next_attempt_at = None
+        q.save(job)
+        drained.append(job.id)
+        from issue_fix_bot.platform.tasks import sync_task_from_queue_job
+
+        sync_task_from_queue_job(job, repo_root=repo_root)
+    return {
+        "ok": True,
+        "drained": len(drained),
+        "job_ids": drained,
+        "include_failed": include_failed,
+        "reason": reason,
+    }

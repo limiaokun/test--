@@ -1,7 +1,13 @@
+from __future__ import annotations
+
 import io
+import json
 import urllib.error
 import urllib.request
 import zipfile
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
 
 from github import Auth, Github
 from github.GithubException import GithubException
@@ -18,10 +24,41 @@ from issue_fix_bot.cost import (
 BOT_COMMENT_MARKER = "<!-- issue-fix-bot -->"
 
 
+@dataclass(frozen=True)
+class WorkflowRunInfo:
+    id: int
+    name: str
+    status: str
+    conclusion: str | None
+    html_url: str
+    created_at: str
+    event: str
+
+
+@dataclass(frozen=True)
+class ArtifactInfo:
+    id: int
+    name: str
+    size_in_bytes: int
+    expired: bool
+    archive_download_url: str
+
+
 class GitHubClient:
-    def __init__(self, token: str):
+    def __init__(self, token: str, *, retry: int = 0, timeout: int = 15):
+        """GitHub API helper.
+
+        Default ``retry=0`` avoids PyGithub's long 403/rate-limit backoff, which
+        previously stalled the console ``/api/status`` fleet cost lookups.
+        """
         self.token = token
-        self.github = Github(auth=Auth.Token(token))
+        self.github = Github(
+            auth=Auth.Token(token),
+            retry=retry,
+            timeout=timeout,
+            seconds_between_requests=0.0,
+            seconds_between_writes=0.0,
+        )
 
     def get_repo(self, full_name: str) -> Repository:
         return self.github.get_repo(full_name)
@@ -110,7 +147,25 @@ class GitHubClient:
         # PyGithub's create_repository_dispatch expects a Mapping for client_payload.
         repo.create_repository_dispatch(event_type, client_payload or {})
 
+    def find_cost_ledger_issue(self, repo: Repository) -> Issue | None:
+        """Locate the cost ledger issue without Search API (search 403s hang easily)."""
+        # Prefer open issues first, then a short closed scan.
+        for state in ("open", "closed"):
+            try:
+                for index, issue in enumerate(repo.get_issues(state=state)):
+                    if issue.title == COST_LEDGER_TITLE:
+                        return issue
+                    if index >= 49:
+                        break
+            except GithubException:
+                continue
+        return None
+
     def ensure_cost_ledger_issue(self, repo: Repository) -> Issue:
+        existing = self.find_cost_ledger_issue(repo)
+        if existing is not None:
+            return existing
+        # Fallback search only if listing missed it; never block long on failures.
         query = f'repo:{repo.full_name} is:issue "{COST_LEDGER_TITLE}" in:title'
         try:
             results = self.github.search_issues(query)
@@ -119,9 +174,6 @@ class GitHubClient:
                     return issue
         except GithubException:
             pass
-        for issue in repo.get_issues(state="open"):
-            if issue.title == COST_LEDGER_TITLE:
-                return issue
         body = (
             f"{COST_LEDGER_MARKER}\n"
             "Automated cost ledger for issue-fix-bot.\n"
@@ -129,8 +181,19 @@ class GitHubClient:
         )
         return self.create_issue(repo, title=COST_LEDGER_TITLE, body=body)
 
-    def list_cost_ledger_comments(self, repo: Repository, *, limit: int = 200) -> list[str]:
-        issue = self.ensure_cost_ledger_issue(repo)
+    def list_cost_ledger_comments(
+        self,
+        repo: Repository,
+        *,
+        limit: int = 200,
+        create_if_missing: bool = True,
+    ) -> list[str]:
+        if create_if_missing:
+            issue = self.ensure_cost_ledger_issue(repo)
+        else:
+            issue = self.find_cost_ledger_issue(repo)
+            if issue is None:
+                return []
         comments: list[str] = []
         for comment in issue.get_comments():
             comments.append(comment.body or "")
@@ -149,6 +212,136 @@ class GitHubClient:
             if pull.head.ref == branch:
                 return pull
         return None
+
+    def _api_json(self, url: str) -> dict | list:
+        request = urllib.request.Request(
+            url,
+            headers={
+                "Authorization": f"Bearer {self.token}",
+                "Accept": "application/vnd.github+json",
+                "X-GitHub-Api-Version": "2022-11-28",
+                "User-Agent": "issue-fix-bot",
+            },
+            method="GET",
+        )
+        with urllib.request.urlopen(request, timeout=60) as response:
+            return json.loads(response.read().decode("utf-8"))
+
+    def list_workflow_runs(
+        self,
+        repo: Repository,
+        *,
+        workflow_name: str = "Issue Fix Bot",
+        created_after: datetime | None = None,
+        limit: int = 30,
+    ) -> list[WorkflowRunInfo]:
+        """List recent workflow runs, filtered by display name when possible."""
+        owner, name = repo.full_name.split("/", 1)
+        # Prefer filtering via workflow file if we can resolve it; fall back to repo runs.
+        runs_payload: list[dict] = []
+        try:
+            workflows_raw = self._api_json(
+                f"https://api.github.com/repos/{owner}/{name}/actions/workflows?per_page=100"
+            )
+            workflows = workflows_raw if isinstance(workflows_raw, dict) else {}
+            workflow_id = None
+            for item in workflows.get("workflows") or []:
+                if isinstance(item, dict) and (item.get("name") or "") == workflow_name:
+                    workflow_id = item.get("id")
+                    break
+            if workflow_id is not None:
+                data_raw = self._api_json(
+                    f"https://api.github.com/repos/{owner}/{name}/actions/workflows/"
+                    f"{workflow_id}/runs?per_page={max(1, min(limit, 100))}"
+                )
+                data = data_raw if isinstance(data_raw, dict) else {}
+                runs_payload = [
+                    item for item in (data.get("workflow_runs") or []) if isinstance(item, dict)
+                ]
+        except Exception:
+            runs_payload = []
+        if not runs_payload:
+            data_raw = self._api_json(
+                f"https://api.github.com/repos/{owner}/{name}/actions/runs"
+                f"?per_page={max(1, min(limit, 100))}"
+            )
+            data = data_raw if isinstance(data_raw, dict) else {}
+            runs_payload = [
+                item
+                for item in (data.get("workflow_runs") or [])
+                if isinstance(item, dict) and (item.get("name") or "") == workflow_name
+            ]
+
+        out: list[WorkflowRunInfo] = []
+        for item in runs_payload:
+            created_raw = item.get("created_at") or ""
+            if created_after is not None and created_raw:
+                try:
+                    created_dt = datetime.fromisoformat(created_raw.replace("Z", "+00:00"))
+                    if created_dt < created_after:
+                        continue
+                except ValueError:
+                    pass
+            out.append(
+                WorkflowRunInfo(
+                    id=int(item["id"]),
+                    name=str(item.get("name") or ""),
+                    status=str(item.get("status") or ""),
+                    conclusion=item.get("conclusion"),
+                    html_url=str(item.get("html_url") or ""),
+                    created_at=created_raw,
+                    event=str(item.get("event") or ""),
+                )
+            )
+            if len(out) >= limit:
+                break
+        return out
+
+    def list_run_artifacts(self, repo: Repository, run_id: int) -> list[ArtifactInfo]:
+        owner, name = repo.full_name.split("/", 1)
+        data_raw = self._api_json(
+            f"https://api.github.com/repos/{owner}/{name}/actions/runs/{run_id}/artifacts"
+        )
+        data = data_raw if isinstance(data_raw, dict) else {}
+        out: list[ArtifactInfo] = []
+        for item in data.get("artifacts") or []:
+            if not isinstance(item, dict):
+                continue
+            out.append(
+                ArtifactInfo(
+                    id=int(item["id"]),
+                    name=str(item.get("name") or ""),
+                    size_in_bytes=int(item.get("size_in_bytes") or 0),
+                    expired=bool(item.get("expired")),
+                    archive_download_url=str(item.get("archive_download_url") or ""),
+                )
+            )
+        return out
+
+    def download_artifact_zip(
+        self, repo: Repository, artifact_id: int, dest_path: Path
+    ) -> Path:
+        owner, name = repo.full_name.split("/", 1)
+        url = (
+            f"https://api.github.com/repos/{owner}/{name}/actions/artifacts/"
+            f"{artifact_id}/zip"
+        )
+        request = urllib.request.Request(
+            url,
+            headers={
+                "Authorization": f"Bearer {self.token}",
+                "Accept": "application/vnd.github+json",
+                "X-GitHub-Api-Version": "2022-11-28",
+                "User-Agent": "issue-fix-bot",
+            },
+            method="GET",
+        )
+        opener = urllib.request.build_opener(_StripAuthOnRedirectHandler())
+        dest_path = Path(dest_path)
+        dest_path.parent.mkdir(parents=True, exist_ok=True)
+        with opener.open(request, timeout=120) as response:
+            dest_path.write_bytes(response.read())
+        return dest_path
 
     def get_failed_job_logs(self, repo: Repository, run_id: int, *, limit: int = 30_000) -> str:
         run = repo.get_workflow_run(run_id)
