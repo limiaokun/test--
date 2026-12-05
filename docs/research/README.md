@@ -25,7 +25,13 @@
 | [B1_POLICY_INDEPENDENT_TEST_REPORT.md](./B1_POLICY_INDEPENDENT_TEST_REPORT.md) | B1 独立 QA 续测（retry/claim 已堵） |
 | [B1_POLICY_SIGNOFF.md](./B1_POLICY_SIGNOFF.md) | **B1 CONDITIONAL PASS 签收**（允许进入 B2） |
 | [B2_STATUS_ANALYSIS.md](./B2_STATUS_ANALYSIS.md) | B2 开发前现状分析 |
-| [B2_PATCH_DELIVERY_IMPLEMENTATION.md](./B2_PATCH_DELIVERY_IMPLEMENTATION.md) | B2 Patch/Delivery 实现说明（待独立 QA） |
+| [B2_PATCH_DELIVERY_IMPLEMENTATION.md](./B2_PATCH_DELIVERY_IMPLEMENTATION.md) | B2 / B2.1 Patch/Delivery 实现说明 |
+| [B2_1_AGENT_A_HANDOFF.md](./B2_1_AGENT_A_HANDOFF.md) | B2.1 Agent A 交接说明 |
+| [b2_independent_qa_report.md](./b2_independent_qa_report.md) | B2 独立 QA：**CONDITIONAL PASS** |
+| [b2_1_independent_qa_report.md](./b2_1_independent_qa_report.md) | B2.1 独立 QA：**CONDITIONAL PASS** |
+| [B2_FINAL_ACCEPTANCE.md](./B2_FINAL_ACCEPTANCE.md) | **B2 整体 CONDITIONAL PASS 签收归档** |
+| [b2_test_results.json](./b2_test_results.json) | B2 独立 QA 机器结果 |
+| [b2_1_test_results.json](./b2_1_test_results.json) | B2.1 独立 QA 机器结果 |
 | [b1_continue_results.json](./b1_continue_results.json) | B1 续测探针 6/6 |
 | [p0_reverify_results.json](./p0_reverify_results.json) | P0 复验机器结果 |
 | [p0_reliability_probe_results.json](./p0_reliability_probe_results.json) | 可靠性探针结果 |

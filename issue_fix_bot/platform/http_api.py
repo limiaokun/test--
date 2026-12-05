@@ -3080,6 +3080,11 @@ def _handle_platform_request_body(
                     "decision_revoked",
                     "decision_expired",
                     "decision_stale_plan_version",
+                    "actor_not_member",
+                    "project_mismatch",
+                    "repository_mismatch",
+                    "repository_project_mismatch",
+                    "plan_run_mismatch",
                 }:
                     status_code = policy_error_http_status(code)
                 else:
@@ -3198,6 +3203,11 @@ def _handle_platform_request_body(
                     "decision_revoked",
                     "decision_expired",
                     "decision_stale_plan_version",
+                    "actor_not_member",
+                    "project_mismatch",
+                    "repository_mismatch",
+                    "repository_project_mismatch",
+                    "plan_run_mismatch",
                 }:
                     status_code = policy_error_http_status(code)
                 else:
@@ -3353,6 +3363,11 @@ def _handle_platform_request_body(
                 "plan_required",
                 "plan_not_executable",
                 "decision_revoked",
+                "actor_not_member",
+                "project_mismatch",
+                "repository_mismatch",
+                "repository_project_mismatch",
+                "plan_run_mismatch",
             }:
                 status_code = policy_error_http_status(code)
             else:

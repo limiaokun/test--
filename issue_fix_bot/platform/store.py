@@ -750,6 +750,27 @@ class PlatformStore:
             row = conn.execute("SELECT COUNT(*) AS n FROM users").fetchone()
         return int(row["n"] if row is not None else 0)
 
+    def user_is_tenant_member(self, *, tenant_id: int, user_id: int) -> bool:
+        with self.db.connect() as conn:
+            row = conn.execute(
+                "SELECT 1 FROM memberships WHERE tenant_id = ? AND user_id = ? LIMIT 1",
+                (tenant_id, user_id),
+            ).fetchone()
+        return row is not None
+
+    def get_repository_binding(
+        self, *, tenant_id: int, full_name: str
+    ) -> RepoRow | None:
+        cleaned = (full_name or "").strip()
+        if not cleaned:
+            return None
+        with self.db.connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM repositories WHERE tenant_id = ? AND full_name = ?",
+                (tenant_id, cleaned),
+            ).fetchone()
+        return None if row is None else self._repo_from_row(row)
+
     def primary_tenant_for_user(self, user_id: int) -> TenantRow | None:
         with self.db.connect() as conn:
             row = conn.execute(

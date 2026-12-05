@@ -729,6 +729,11 @@ def policy_error_http_status(error_code: str | None) -> int:
         "plan_instance_mismatch",
         "orchestration_plan_mismatch",
         "plan_required",
+        "actor_not_member",
+        "project_mismatch",
+        "repository_mismatch",
+        "repository_project_mismatch",
+        "plan_run_mismatch",
     }:
         return 403
     if code in {

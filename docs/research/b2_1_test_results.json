@@ -1,0 +1,40 @@
+{
+  "suite": "B2.1_independent_qa",
+  "role": "Agent_B",
+  "product_code_modified": false,
+  "git_head": "306d634b660a59a47efa5ae4ca46e4e4a6e23f89",
+  "workspace_note": "includes uncommitted B2.1 delivery_policy isolation changes from Agent A",
+  "python": "3.13.14",
+  "pytest": "8.4.2",
+  "db": "tmp_path SQLite",
+  "verdict": "CONDITIONAL_PASS",
+  "commands": {
+    "independent_b21": "uv run pytest tests/test_b2_1_independent_qa.py -v --tb=line",
+    "combined": "uv run pytest tests/test_b2_1_independent_qa.py tests/test_b2_1_isolation_gate.py tests/test_b2_independent_qa.py tests/test_b2_patch_delivery_gate.py tests/test_platform_integration_apply_delivery.py tests/test_platform_policy_execution_gate.py tests/test_b1_policy_independent_qa.py -v --tb=line"
+  },
+  "pytest_summary": {
+    "b21_independent": {"passed": 6, "failed": 0},
+    "combined_regression": {"passed": 57, "failed": 0, "elapsed_s": 132.98}
+  },
+  "matrix": [
+    {"id": "PAUTH-005", "status": "PASSED", "evidence": "foreign tenant actor → actor_not_member; no APPLIED; no feat.txt; audit denied"},
+    {"id": "PAUTH-006", "status": "PASSED", "evidence": "HTTP apply after project_id drift → 403 project_mismatch"},
+    {"id": "PAUTH-007", "status": "PASSED", "evidence": "unbound repository → repository_mismatch"},
+    {"id": "PV-005", "status": "PASSED", "evidence": "same as PAUTH-007 context isolation before apply"},
+    {"id": "PV-006", "status": "PASSED", "evidence": "same as PAUTH-006"},
+    {"id": "DPR-007", "status": "PASSED", "evidence": "deliver after repo mutate → repository_mismatch + audit"},
+    {"id": "DPR-008", "status": "PASSED", "evidence": "deliver after project mutate → project_mismatch"},
+    {"id": "SVC-BYPASS", "status": "PASSED", "evidence": "direct apply_integration_patches still gated"},
+    {"id": "AUTH-BOUNDARY-DOC", "status": "PASSED", "evidence": "dual assert_patch_apply_allowed at L404 and L598; docs §5 matches"},
+    {"id": "B1-B2-REGRESSION", "status": "PASSED", "evidence": "57 passed combined"},
+    {"id": "DPR-010", "status": "BLOCKED", "note": "real GitHub PR still no credentials"},
+    {"id": "DIST-LOCK", "status": "NOT_RUN", "note": "cross-process apply lock still absent"}
+  ],
+  "defects": [],
+  "conditions": [
+    "Remote GitHub Draft PR create remains BLOCKED without credentials.",
+    "Cross-process Apply distributed lock remains NOT_RUN / unimplemented.",
+    "Apply mid-flight revoke cannot interrupt in-progress git apply — documented authorization effective boundary accepted.",
+    "B1 residual conditions unchanged (pending queue not auto-purged; CLI/GHA independent mode)."
+  ]
+}
