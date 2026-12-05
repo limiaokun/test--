@@ -1,3 +1,9 @@
+# B1 Policy note: this workflow invokes CLI `agent` with prepare-generated
+# run-context.json that does NOT set platform_plan_id / platform_agent_instance_id.
+# That is intentional independent CLI mode for classic Actions path — it is NOT
+# claimed to have passed Platform Execution Policy Gate. When a Platform Plan is
+# bound (platform_plan_id + platform_tenant_id on RunContext), CLI enforces the
+# same Gate as HTTP/Orchestration before run_agent.
 name: Issue Fix Bot
 
 on:

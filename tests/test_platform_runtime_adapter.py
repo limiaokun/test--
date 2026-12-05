@@ -86,11 +86,26 @@ def test_execute_instance_enqueues_task(tmp_path: Path) -> None:
     store.ensure_builtin_agent_templates(tenant.id)
     tpl = store.get_agent_template_by_slug(tenant_id=tenant.id, slug="coder")
     assert tpl is not None
+    plan, _, _ = store.create_development_plan(
+        tenant_id=tenant.id,
+        project_id=project.id,
+        title="Docs wording polish",
+        goal="documentation only",
+        tasks=[
+            {
+                "title": "Edit README",
+                "affected_paths": ["README.md"],
+                "suggested_role": "coder",
+            }
+        ],
+        created_by=user.id,
+    )
     instance = store.create_agent_instance(
         tenant_id=tenant.id,
         template_id=tpl.id,
         name="coder-1",
         project_id=project.id,
+        plan_id=plan.id,
         created_by=user.id,
     )
 

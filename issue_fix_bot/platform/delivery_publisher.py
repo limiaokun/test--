@@ -126,11 +126,28 @@ def publish_delivery(
     client_factory: Callable[[str], GitHubClient] | None = None,
     work_dir: Path | None = None,
     env: dict[str, str] | None = None,
+    actor_user_id: int | None = None,
 ) -> PublishDeliveryResult:
+    from issue_fix_bot.platform.delivery_policy import assert_draft_pr_publish_allowed
+    from issue_fix_bot.platform.execution_policy import ExecutionPolicyDenied
+    from issue_fix_bot.platform.integration_manager import is_artifact_applied_patch
+
     delivery = store.get_delivery_record(tenant_id=tenant_id, delivery_id=delivery_id)
     if delivery is None:
         raise ValueError("delivery_not_found")
-    if delivery.status not in {"DRAFT_READY", "FAILED"}:
+    # Idempotent: already published returns current record.
+    if delivery.status == "PUBLISHED" and not dry_run and delivery.pull_request_url:
+        if not str(delivery.pull_request_url).startswith(
+            "https://github.com/"
+        ) or "/pull/dry-run-" in str(delivery.pull_request_url):
+            raise ValueError("published_without_real_pr")
+        return PublishDeliveryResult(
+            delivery=delivery,
+            pull_request_url=delivery.pull_request_url,
+            dry_run=False,
+            changed_files=list((delivery.detail or {}).get("changed_files") or []),
+        )
+    if delivery.status not in {"DRAFT_READY", "FAILED", "DRY_RUN_OK"}:
         raise ValueError("delivery_not_publishable")
     if not delivery.repository:
         raise ValueError("repository_required")
@@ -139,16 +156,47 @@ def publish_delivery(
     if not delivery.branch:
         raise ValueError("branch_required")
 
-    if not dry_run:
-        from issue_fix_bot.platform.quality_manager import ensure_quality_for_publish
+    detail: dict[str, Any] = dict(delivery.detail or {})
+    if detail.get("applied_from_artifact") is not True:
+        raise ValueError("patch_artifact_required")
 
-        ensure_quality_for_publish(
+    integ = store.get_integration_run(
+        tenant_id=tenant_id, run_id=delivery.integration_run_id
+    )
+    if integ is None:
+        raise ValueError("integration_not_found")
+    patches = store.list_integration_patches(
+        tenant_id=tenant_id, integration_run_id=integ.id
+    )
+    if not any(is_artifact_applied_patch(p) for p in patches):
+        raise ValueError("patch_artifact_required")
+
+    try:
+        assert_draft_pr_publish_allowed(
             store,
             tenant_id=tenant_id,
-            integration_run_id=delivery.integration_run_id,
-            repo_root=repo_root,
+            plan_id=integ.plan_id,
             repository=delivery.repository,
+            actor_user_id=actor_user_id,
+            integration_run_id=integ.id,
+            delivery_id=delivery.id,
+            audit=True,
         )
+    except ExecutionPolicyDenied as exc:
+        raise ValueError(exc.verdict.error_code or "policy_denied") from exc
+
+    # Formal publish requires quality PASSED (SKIPPED ≠ PASSED). dry_run still checks
+    # when a test_command is configured.
+    from issue_fix_bot.platform.quality_manager import ensure_quality_for_publish
+
+    ensure_quality_for_publish(
+        store,
+        tenant_id=tenant_id,
+        integration_run_id=delivery.integration_run_id,
+        repo_root=repo_root,
+        repository=delivery.repository,
+        require_passed=not dry_run,
+    )
 
     workspace = integration_workspace_root(repo_root, delivery.integration_run_id)
     if not workspace.is_dir():
@@ -158,7 +206,6 @@ def publish_delivery(
     if bound is None or bound.tenant_id != tenant_id:
         raise ValueError("repository_not_bound")
 
-    detail: dict[str, Any] = dict(delivery.detail or {})
     store.update_delivery_record(
         tenant_id=tenant_id,
         delivery_id=delivery.id,
@@ -190,29 +237,27 @@ def publish_delivery(
             raise PublishError(f"artifact path policy failed: {exc}") from exc
 
         if dry_run:
-            synthetic = (
-                f"https://github.com/{delivery.repository}/pull/dry-run-"
-                f"{delivery.id[-8:]}"
-            )
+            # B2: dry_run must not forge PUBLISHED or a real GitHub PR URL.
             updated = store.update_delivery_record(
                 tenant_id=tenant_id,
                 delivery_id=delivery.id,
-                status="PUBLISHED",
-                pull_request_url=synthetic,
+                status="DRY_RUN_OK",
+                pull_request_url=None,
                 summary=delivery.summary,
                 detail={
                     **detail,
-                    "ready_for_draft_pr": False,
-                    "published": True,
+                    "ready_for_draft_pr": True,
+                    "published": False,
                     "dry_run": True,
+                    "dry_run_ok": True,
                     "changed_files": changed_files,
-                    "pull_request_url": synthetic,
+                    "pull_request_url": None,
                 },
             )
             assert updated is not None
             return PublishDeliveryResult(
                 delivery=updated,
-                pull_request_url=synthetic,
+                pull_request_url=None,
                 dry_run=True,
                 changed_files=changed_files,
             )

@@ -144,8 +144,34 @@ def recover_task(
     if action == "requeue":
         payload = parse_client_payload(task)
         if not payload:
+            result["ok"] = False
+            result["error"] = "missing_payload"
             result["requeue_error"] = "missing_payload"
             return result
+        from issue_fix_bot.platform.execution_policy import (
+            ExecutionPolicyDenied,
+            authorize_platform_job_payload,
+            is_platform_agent_payload,
+        )
+
+        if is_platform_agent_payload(payload):
+            if payload.get("tenant_id") is None:
+                payload = {**payload, "tenant_id": tenant_id}
+            try:
+                authorize_platform_job_payload(
+                    store,
+                    tenant_id=tenant_id,
+                    payload=payload,
+                    source="other",
+                    audit=True,
+                )
+            except ExecutionPolicyDenied as exc:
+                code = exc.verdict.error_code or "policy_denied"
+                result["ok"] = False
+                result["error"] = code
+                result["enqueued"] = False
+                result["requeue_error"] = code
+                return result
         new_job = q.enqueue(
             repository=task.repository,
             client_payload=payload,

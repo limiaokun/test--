@@ -437,12 +437,67 @@ def process_one_job(
 
     sync_task_from_queue_job(job, repo_root=repo_root)
     try:
+        from issue_fix_bot.platform.execution_policy import (
+            ExecutionPolicyDenied,
+            authorize_platform_job_payload,
+            is_platform_agent_payload,
+            resolve_tenant_id_for_platform_payload,
+        )
         from issue_fix_bot.platform.execution_runner import (
             is_local_sandbox_job,
             run_local_sandbox_job,
         )
+        from issue_fix_bot.platform.validation.runner import (
+            is_validation_job,
+            process_validation_job,
+        )
 
-        if is_local_sandbox_job(job.client_payload):
+        # B1.1: claim-time re-auth closes Gate→enqueue TOCTOU for platform agent jobs.
+        if is_platform_agent_payload(job.client_payload):
+            denied_reason: str | None = None
+            try:
+                from issue_fix_bot.platform.bindings import open_platform_store
+
+                store = open_platform_store(repo_root=repo_root, env=token_env)
+                if store is None:
+                    denied_reason = "policy_denied: platform_store_unavailable"
+                else:
+                    payload = (
+                        dict(job.client_payload)
+                        if isinstance(job.client_payload, dict)
+                        else {}
+                    )
+                    tenant_id = resolve_tenant_id_for_platform_payload(
+                        store, payload, repository=job.repository
+                    )
+                    if tenant_id is None:
+                        denied_reason = "policy_denied: tenant_unresolved"
+                    else:
+                        authorize_platform_job_payload(
+                            store,
+                            tenant_id=tenant_id,
+                            payload=payload,
+                            source="other",
+                            audit=True,
+                        )
+            except ExecutionPolicyDenied as exc:
+                denied_reason = exc.verdict.error_code or "policy_denied"
+            if denied_reason:
+                queue.mark_failure(job, error=denied_reason)
+                final_denied = queue.load(job.id) or job
+                sync_task_from_queue_job(final_denied, repo_root=repo_root)
+                return final_denied
+
+        if is_validation_job(job.client_payload):
+            ok, reason = process_validation_job(
+                job,
+                repo_root=repo_root,
+            )
+            if ok:
+                queue.mark_succeeded(job, reason=reason)
+            else:
+                queue.mark_failure(job, error=reason)
+        elif is_local_sandbox_job(job.client_payload):
             local = run_local_sandbox_job(
                 job,
                 repo_root=repo_root,

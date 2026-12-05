@@ -358,6 +358,11 @@ CREATE TABLE IF NOT EXISTS integration_patches (
   status TEXT NOT NULL DEFAULT 'PENDING',
   conflict_paths_json TEXT,
   notes TEXT,
+  apply_mode TEXT,
+  content_sha256 TEXT,
+  validation_status TEXT NOT NULL DEFAULT 'UNVALIDATED',
+  base_sha TEXT,
+  file_changes_json TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -638,6 +643,117 @@ CREATE INDEX IF NOT EXISTS idx_audit_logs_tenant ON audit_logs(tenant_id, create
 CREATE INDEX IF NOT EXISTS idx_audit_logs_action ON audit_logs(tenant_id, action);
 CREATE INDEX IF NOT EXISTS idx_usage_records_tenant ON usage_records(tenant_id, recorded_at DESC);
 CREATE INDEX IF NOT EXISTS idx_usage_records_task ON usage_records(tenant_id, task_id);
+
+CREATE TABLE IF NOT EXISTS test_suites (
+  id TEXT PRIMARY KEY,
+  tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  key TEXT NOT NULL,
+  description TEXT,
+  category TEXT NOT NULL DEFAULT 'general',
+  enabled INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE(tenant_id, key)
+);
+
+CREATE TABLE IF NOT EXISTS test_cases (
+  id TEXT PRIMARY KEY,
+  tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  suite_id TEXT NOT NULL REFERENCES test_suites(id) ON DELETE CASCADE,
+  key TEXT NOT NULL,
+  name TEXT NOT NULL,
+  description TEXT,
+  test_type TEXT NOT NULL DEFAULT 'integration',
+  priority TEXT NOT NULL DEFAULT 'P1',
+  executor_key TEXT NOT NULL,
+  config_json TEXT,
+  required INTEGER NOT NULL DEFAULT 1,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE(tenant_id, key)
+);
+
+CREATE TABLE IF NOT EXISTS test_environments (
+  id TEXT PRIMARY KEY,
+  tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  environment_type TEXT NOT NULL DEFAULT 'LOCAL',
+  config_json TEXT,
+  credential_ref TEXT,
+  status TEXT NOT NULL DEFAULT 'AVAILABLE',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE(tenant_id, name)
+);
+
+CREATE TABLE IF NOT EXISTS test_runs (
+  id TEXT PRIMARY KEY,
+  tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  run_type TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'QUEUED',
+  suite_id TEXT REFERENCES test_suites(id) ON DELETE SET NULL,
+  case_id TEXT REFERENCES test_cases(id) ON DELETE SET NULL,
+  environment_id TEXT REFERENCES test_environments(id) ON DELETE SET NULL,
+  commit_sha TEXT,
+  queue_job_id TEXT,
+  cancel_requested INTEGER NOT NULL DEFAULT 0,
+  started_at TEXT,
+  finished_at TEXT,
+  triggered_by TEXT,
+  summary_json TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS test_case_runs (
+  id TEXT PRIMARY KEY,
+  tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  run_id TEXT NOT NULL REFERENCES test_runs(id) ON DELETE CASCADE,
+  case_id TEXT NOT NULL REFERENCES test_cases(id) ON DELETE CASCADE,
+  status TEXT NOT NULL DEFAULT 'QUEUED',
+  attempt INTEGER NOT NULL DEFAULT 1,
+  started_at TEXT,
+  finished_at TEXT,
+  duration_ms INTEGER,
+  result_json TEXT,
+  error_message TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS test_evidence (
+  id TEXT PRIMARY KEY,
+  tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  run_id TEXT NOT NULL REFERENCES test_runs(id) ON DELETE CASCADE,
+  case_run_id TEXT REFERENCES test_case_runs(id) ON DELETE SET NULL,
+  evidence_type TEXT NOT NULL,
+  storage_path TEXT,
+  metadata_json TEXT,
+  checksum TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS test_run_logs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  run_id TEXT NOT NULL REFERENCES test_runs(id) ON DELETE CASCADE,
+  case_run_id TEXT,
+  level TEXT NOT NULL DEFAULT 'INFO',
+  message TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_test_suites_tenant ON test_suites(tenant_id, category);
+CREATE INDEX IF NOT EXISTS idx_test_cases_suite ON test_cases(suite_id, sort_order);
+CREATE INDEX IF NOT EXISTS idx_test_cases_tenant ON test_cases(tenant_id, key);
+CREATE INDEX IF NOT EXISTS idx_test_runs_tenant ON test_runs(tenant_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_test_case_runs_run ON test_case_runs(run_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_test_evidence_run ON test_evidence(run_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_test_run_logs_run ON test_run_logs(run_id, id);
+CREATE INDEX IF NOT EXISTS idx_test_environments_tenant ON test_environments(tenant_id);
 """
 
 
@@ -1210,6 +1326,11 @@ class PlatformDB:
               status TEXT NOT NULL DEFAULT 'PENDING',
               conflict_paths_json TEXT,
               notes TEXT,
+              apply_mode TEXT,
+              content_sha256 TEXT,
+              validation_status TEXT NOT NULL DEFAULT 'UNVALIDATED',
+              base_sha TEXT,
+              file_changes_json TEXT,
               created_at TEXT NOT NULL,
               updated_at TEXT NOT NULL
             )
@@ -1478,3 +1599,24 @@ class PlatformDB:
             "CREATE INDEX IF NOT EXISTS idx_usage_records_task "
             "ON usage_records(tenant_id, task_id)"
         )
+
+        # B2: Patch Artifact metadata on integration_patches
+        patch_cols = {
+            row[1]
+            for row in conn.execute("PRAGMA table_info(integration_patches)").fetchall()
+        }
+        for col, decl in (
+            ("apply_mode", "TEXT"),
+            ("content_sha256", "TEXT"),
+            ("validation_status", "TEXT"),
+            ("base_sha", "TEXT"),
+            ("file_changes_json", "TEXT"),
+        ):
+            if col not in patch_cols:
+                conn.execute(f"ALTER TABLE integration_patches ADD COLUMN {col} {decl}")
+        if "validation_status" in patch_cols or True:
+            # Backfill NULLs on upgraded DBs
+            conn.execute(
+                "UPDATE integration_patches SET validation_status='UNVALIDATED' "
+                "WHERE validation_status IS NULL OR validation_status=''"
+            )

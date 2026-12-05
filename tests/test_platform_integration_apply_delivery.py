@@ -1,15 +1,25 @@
-﻿"""P7b: Integration apply workspace + draft Delivery records."""
+﻿"""B2: Integration apply requires real patch artifact; delivery/publish gated."""
 
 from __future__ import annotations
 
 import json
 from pathlib import Path
 
+from issue_fix_bot.platform.artifacts import artifacts_root
 from issue_fix_bot.platform.config import load_platform_settings
 from issue_fix_bot.platform.db import PlatformDB, default_db_path
 from issue_fix_bot.platform.http_api import handle_platform_request
 from issue_fix_bot.platform.session import build_set_cookie
 from issue_fix_bot.platform.store import PlatformStore
+
+_MIN_PATCH = """diff --git a/hello.md b/hello.md
+new file mode 100644
+index 0000000..1111111
+--- /dev/null
++++ b/hello.md
+@@ -0,0 +1 @@
++hello from artifact
+"""
 
 
 def _write_fleet(tmp_path: Path) -> None:
@@ -68,9 +78,31 @@ def _bind_repo(store: PlatformStore, *, tenant_id: int, full_name: str):
     )
 
 
-def test_apply_and_deliver(tmp_path: Path) -> None:
+def _seed_patch_artifact(
+    store: PlatformStore, *, tmp_path: Path, task_id: str
+) -> None:
+    attempt = store.create_task_attempt(
+        task_id=task_id, attempt_no=1, status="succeeded", finished=True
+    )
+    rel = f"{task_id}/changes.patch"
+    root = artifacts_root(tmp_path)
+    target = root / rel
+    target.parent.mkdir(parents=True, exist_ok=True)
+    raw = _MIN_PATCH.encode("utf-8")
+    target.write_bytes(raw)
+    store.upsert_task_artifact(
+        task_id=task_id,
+        attempt_id=attempt.id,
+        kind="patch",
+        path=rel,
+        content_type="text/x-diff; charset=utf-8",
+        bytes_count=len(raw),
+    )
+
+
+def _bootstrap_integration(tmp_path: Path):
     settings, store, env = _settings(tmp_path)
-    headers, _user, tenant = _auth(settings, store)
+    headers, user, tenant = _auth(settings, store)
     project = store.ensure_default_project(tenant.id)
     _bind_repo(store, tenant_id=tenant.id, full_name="alice/demo")
 
@@ -87,6 +119,7 @@ def test_apply_and_deliver(tmp_path: Path) -> None:
                 "suggested_role": "coder",
             }
         ],
+        created_by=user.id,
     )
     orch = handle_platform_request(
         method="POST",
@@ -137,7 +170,76 @@ def test_apply_and_deliver(tmp_path: Path) -> None:
         repo_root=tmp_path,
     )
     assert collected is not None and collected.status == 200
-    assert json.loads(collected.body)["created"] >= 1
+    return settings, store, env, headers, tenant, run_id, json.loads(collected.body)
+
+
+def test_path_plan_without_artifact_cannot_apply(tmp_path: Path) -> None:
+    settings, store, env, headers, tenant, run_id, collected = _bootstrap_integration(
+        tmp_path
+    )
+    assert collected["created"] >= 1
+
+    applied = handle_platform_request(
+        method="POST",
+        path=f"/api/integrations/{run_id}/apply",
+        headers=headers,
+        body=b"{}",
+        settings=settings,
+        store=store,
+        env=env,
+        repo_root=tmp_path,
+    )
+    assert applied is not None and applied.status == 200
+    body = json.loads(applied.body)
+    assert body["applied"] == []
+    assert body["integration"]["status"] == "FAILED"
+    patches = store.list_integration_patches(
+        tenant_id=tenant.id, integration_run_id=run_id
+    )
+    assert all(p.status != "APPLIED" for p in patches)
+    assert any(p.status == "SKIPPED_NO_ARTIFACT" for p in patches)
+
+    delivered = handle_platform_request(
+        method="POST",
+        path=f"/api/integrations/{run_id}/deliver",
+        headers=headers,
+        body=b"{}",
+        settings=settings,
+        store=store,
+        env=env,
+        repo_root=tmp_path,
+    )
+    assert delivered is not None and delivered.status == 409
+    assert json.loads(delivered.body)["error"] == "patch_artifact_required"
+
+
+def test_apply_artifact_then_deliver_dry_run(tmp_path: Path) -> None:
+    settings, store, env, headers, tenant, run_id, collected = _bootstrap_integration(
+        tmp_path
+    )
+    patches = collected["patches"]
+    pending = [p for p in patches if p.get("status") == "PENDING"]
+    assert pending
+    task_id = pending[0]["platform_task_id"]
+    assert task_id
+    # Ensure task row exists for FK
+    if store.get_task(tenant_id=tenant.id, task_id=task_id) is None:
+        store.upsert_task(
+            id=task_id,
+            tenant_id=tenant.id,
+            repository="alice/demo",
+            issue_number=1,
+            issue_title="t",
+            mode="fix",
+            status="succeeded",
+            queue_job_id=task_id,
+            delivery_id=None,
+            attempts=1,
+            max_attempts=3,
+            last_error=None,
+            reason="fixture",
+        )
+    _seed_patch_artifact(store, tmp_path=tmp_path, task_id=task_id)
 
     applied = handle_platform_request(
         method="POST",
@@ -154,7 +256,13 @@ def test_apply_and_deliver(tmp_path: Path) -> None:
     assert len(body["applied"]) >= 1
     assert body["integration"]["status"] == "SUCCEEDED"
     workspace = Path(body["workspace"])
-    assert workspace.is_dir()
+    assert (workspace / "hello.md").is_file()
+    row = store.list_integration_patches(tenant_id=tenant.id, integration_run_id=run_id)
+    applied_rows = [p for p in row if p.status == "APPLIED"]
+    assert applied_rows
+    assert applied_rows[0].apply_mode == "artifact"
+    assert applied_rows[0].content_sha256
+    assert applied_rows[0].notes == "applied_from_artifact"
 
     delivered = handle_platform_request(
         method="POST",
@@ -169,22 +277,8 @@ def test_apply_and_deliver(tmp_path: Path) -> None:
     assert delivered is not None and delivered.status == 200
     delivery = json.loads(delivered.body)["delivery"]
     assert delivery["status"] == "DRAFT_READY"
-    assert delivery["delivery_kind"] == "draft_pr"
-    assert delivery["branch"]
+    assert delivery["detail"]["applied_from_artifact"] is True
     assert delivery["detail"]["ready_for_draft_pr"] is True
-
-    listed = handle_platform_request(
-        method="GET",
-        path="/api/deliveries",
-        headers=headers,
-        body=b"",
-        settings=settings,
-        store=store,
-        env=env,
-        repo_root=tmp_path,
-    )
-    assert listed is not None and listed.status == 200
-    assert any(d["id"] == delivery["id"] for d in json.loads(listed.body)["deliveries"])
 
     published = handle_platform_request(
         method="POST",
@@ -200,6 +294,6 @@ def test_apply_and_deliver(tmp_path: Path) -> None:
     pub_body = json.loads(published.body)
     assert pub_body["ok"] is True
     assert pub_body["dry_run"] is True
-    assert pub_body["delivery"]["status"] == "PUBLISHED"
-    assert pub_body["pull_request_url"]
-    assert "README.md" in pub_body["changed_files"]
+    assert pub_body["delivery"]["status"] == "DRY_RUN_OK"
+    assert pub_body["pull_request_url"] in (None, "")
+    assert "hello.md" in pub_body["changed_files"]

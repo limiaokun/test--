@@ -52,6 +52,10 @@ class RunContext(BaseModel):
     review_diff: str | None = None
     review_files: list[str] = []
     config: BotConfig
+    # Optional Platform Policy binding (B1). Absent ⇒ independent CLI mode.
+    platform_plan_id: str | None = None
+    platform_tenant_id: int | None = None
+    platform_agent_instance_id: str | None = None
 
 
 class TestResult(BaseModel):

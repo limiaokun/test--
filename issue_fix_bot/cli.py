@@ -142,6 +142,64 @@ def _prepare_ci(args: argparse.Namespace) -> int:
     )
 
 
+def _enforce_cli_execution_policy(context: RunContext, *, repo_root: Path) -> None:
+    """B1: CLI with Platform Plan binding must pass the same Execution Policy Gate.
+
+    Without platform_plan_id / platform_agent_instance_id the run is independent and
+    is NOT claimed to have passed platform Policy approval.
+    """
+    bound = bool(
+        context.platform_plan_id
+        or context.platform_agent_instance_id
+        or context.platform_tenant_id
+    )
+    if not bound:
+        print(
+            "issue-fix-bot: CLI independent mode "
+            "(no platform_plan_id / platform_agent_instance_id); "
+            "not asserted as platform-policy-approved",
+            file=sys.stderr,
+        )
+        return
+
+    from issue_fix_bot.platform.bindings import open_platform_store
+    from issue_fix_bot.platform.execution_policy import (
+        ExecutionPolicyDenied,
+        assert_execution_allowed,
+    )
+
+    store = open_platform_store(repo_root)
+    if store is None:
+        raise RuntimeError(
+            "platform_plan binding present but platform store unavailable; "
+            "refusing to bypass Execution Policy Gate"
+        )
+
+    tenant_id = context.platform_tenant_id
+    if tenant_id is None and context.platform_agent_instance_id:
+        # Resolve tenant from instance id across primary lookup is not global;
+        # require explicit tenant when binding is used.
+        raise RuntimeError("platform_tenant_id is required when binding CLI to Platform Plan")
+    if tenant_id is None:
+        raise RuntimeError("platform_tenant_id is required when platform_plan_id is set")
+
+    try:
+        assert_execution_allowed(
+            store,
+            tenant_id=int(tenant_id),
+            instance_id=context.platform_agent_instance_id,
+            plan_id=context.platform_plan_id,
+            source="cli",
+            requested_mode=context.mode,
+            requested_repository=context.repository,
+            audit=True,
+        )
+    except ExecutionPolicyDenied as exc:
+        raise RuntimeError(
+            f"execution_policy_denied:{exc.verdict.error_code}:{exc.verdict.reason}"
+        ) from exc
+
+
 def _agent(args: argparse.Namespace) -> int:
     from issue_fix_bot.agent_runner import run_agent
     from issue_fix_bot.platform.artifacts import maybe_index_cli_artifacts
@@ -149,6 +207,7 @@ def _agent(args: argparse.Namespace) -> int:
 
     maybe_apply_platform_provider_env(repo_root=Path(args.repo_root))
     context = RunContext.model_validate_json(Path(args.context).read_text(encoding="utf-8"))
+    _enforce_cli_execution_policy(context, repo_root=Path(args.repo_root))
     output_dir = Path(args.output_dir)
     result = run_agent(
         context,

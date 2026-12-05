@@ -429,6 +429,11 @@ def _integration_patch_dict(patch) -> dict[str, Any]:
         "status": patch.status,
         "conflict_paths": patch.conflict_paths,
         "notes": patch.notes,
+        "apply_mode": getattr(patch, "apply_mode", None),
+        "content_sha256": getattr(patch, "content_sha256", None),
+        "validation_status": getattr(patch, "validation_status", None),
+        "base_sha": getattr(patch, "base_sha", None),
+        "file_changes": getattr(patch, "file_changes", None) or [],
         "created_at": patch.created_at,
         "updated_at": patch.updated_at,
     }
@@ -756,6 +761,21 @@ def _handle_platform_request_body(
     query = parse_qs(parsed.query)
     ctx = resolve_context(settings=settings, store=store, headers=headers)
     root = Path(repo_root) if repo_root is not None else Path(settings.db_path).resolve().parent.parent
+
+    if route.startswith("/api/validation"):
+        from issue_fix_bot.platform.validation.http_routes import handle_validation_request
+
+        return handle_validation_request(
+            method=method,
+            path=path,
+            headers=headers,
+            body=body,
+            settings=settings,
+            store=store,
+            ctx=ctx,
+            repo_root=root,
+            env=env,
+        )
 
     if method == "GET" and route == "/api/auth/me":
         return PlatformResponse(200, _json_bytes(platform_me_payload(ctx)))
@@ -2136,18 +2156,13 @@ def _handle_platform_request_body(
                 collect_only=collect_only,
             )
         except ValueError as exc:
+            from issue_fix_bot.platform.execution_policy import policy_error_http_status
+
             code = str(exc) or "execute_failed"
-            if code.endswith("not_found"):
-                status_code = 404
-            elif code in {
-                "instance_not_executable",
-                "repository_required",
-                "budget_exceeded",
-            }:
-                status_code = 409
-            else:
-                status_code = 400
-            return PlatformResponse(status_code, _json_bytes({"error": code}))
+            return PlatformResponse(
+                policy_error_http_status(code),
+                _json_bytes({"error": code, "enqueued": False}),
+            )
         record_audit(
             store,
             tenant_id=ctx.tenant.id,
@@ -2160,6 +2175,7 @@ def _handle_platform_request_body(
                 "platform_task_id": result.queue_job_id,
                 "mode": result.mode,
                 "repository": result.repository,
+                "enqueued": True,
             },
         )
         return PlatformResponse(
@@ -3028,21 +3044,49 @@ def _handle_platform_request_body(
                 ),
             )
         if action == "apply":
+            from issue_fix_bot.platform.execution_policy import policy_error_http_status
             from issue_fix_bot.platform.integration_manager import (
                 apply_integration_patches,
             )
 
+            preview = False
+            if body:
+                try:
+                    payload = json.loads(body.decode("utf-8") or "{}")
+                except json.JSONDecodeError:
+                    return PlatformResponse(
+                        400, _json_bytes({"error": "invalid_json"})
+                    )
+                if isinstance(payload, dict):
+                    preview = bool(payload.get("preview"))
             try:
                 applied = apply_integration_patches(
                     store,
                     tenant_id=ctx.tenant.id,
                     integration_run_id=run_id,
                     repo_root=root,
+                    actor_user_id=ctx.user.id if ctx.user else None,
+                    preview=preview,
                 )
             except ValueError as exc:
                 code = str(exc) or "apply_failed"
-                status_code = 404 if code.endswith("not_found") else 400
-                return PlatformResponse(status_code, _json_bytes({"error": code}))
+                if code.endswith("not_found"):
+                    status_code = 404
+                elif code in {
+                    "approval_required",
+                    "policy_denied",
+                    "plan_required",
+                    "plan_not_executable",
+                    "decision_revoked",
+                    "decision_expired",
+                    "decision_stale_plan_version",
+                }:
+                    status_code = policy_error_http_status(code)
+                else:
+                    status_code = 400
+                return PlatformResponse(
+                    status_code, _json_bytes({"error": code, "applied": False})
+                )
             record_audit(
                 store,
                 tenant_id=ctx.tenant.id,
@@ -3054,6 +3098,7 @@ def _handle_platform_request_body(
                     "applied": len(applied.applied),
                     "rejected": len(applied.rejected),
                     "workspace": applied.workspace,
+                    "preview": preview,
                 },
             )
             return PlatformResponse(
@@ -3127,6 +3172,7 @@ def _handle_platform_request_body(
                 ),
             )
         if action == "deliver":
+            from issue_fix_bot.platform.execution_policy import policy_error_http_status
             from issue_fix_bot.platform.integration_manager import (
                 create_draft_delivery,
             )
@@ -3140,7 +3186,22 @@ def _handle_platform_request_body(
                 )
             except ValueError as exc:
                 code = str(exc) or "deliver_failed"
-                status_code = 404 if code.endswith("not_found") else 400
+                if code.endswith("not_found"):
+                    status_code = 404
+                elif code == "patch_artifact_required":
+                    status_code = 409
+                elif code in {
+                    "approval_required",
+                    "policy_denied",
+                    "plan_required",
+                    "plan_not_executable",
+                    "decision_revoked",
+                    "decision_expired",
+                    "decision_stale_plan_version",
+                }:
+                    status_code = policy_error_http_status(code)
+                else:
+                    status_code = 400
                 return PlatformResponse(status_code, _json_bytes({"error": code}))
             record_audit(
                 store,
@@ -3262,6 +3323,8 @@ def _handle_platform_request_body(
             dry_run = bool(payload.get("dry_run"))
         from issue_fix_bot.platform.delivery_publisher import publish_delivery
 
+        from issue_fix_bot.platform.execution_policy import policy_error_http_status
+
         try:
             published = publish_delivery(
                 store,
@@ -3270,10 +3333,30 @@ def _handle_platform_request_body(
                 repo_root=root,
                 dry_run=dry_run,
                 env=env,
+                actor_user_id=ctx.user.id if ctx.user else None,
             )
         except ValueError as exc:
             code = str(exc) or "publish_failed"
-            status_code = 404 if code.endswith("not_found") else 400
+            if code.endswith("not_found"):
+                status_code = 404
+            elif code in {
+                "patch_artifact_required",
+                "quality_required",
+                "quality_not_passed",
+                "quality_skipped",
+                "delivery_not_publishable",
+            }:
+                status_code = 409
+            elif code in {
+                "approval_required",
+                "policy_denied",
+                "plan_required",
+                "plan_not_executable",
+                "decision_revoked",
+            }:
+                status_code = policy_error_http_status(code)
+            else:
+                status_code = 400
             return PlatformResponse(status_code, _json_bytes({"error": code}))
         record_audit(
             store,
@@ -3749,7 +3832,17 @@ def _handle_platform_request_body(
             action=action,  # type: ignore[arg-type]
         )
         if not result.get("ok"):
-            code = 404 if result.get("error") == "not_found" else 409
+            from issue_fix_bot.platform.execution_policy import policy_error_http_status
+
+            err = str(result.get("error") or "")
+            if err == "not_found":
+                code = 404
+            elif err == "not_recoverable":
+                code = 409
+            elif result.get("enqueued") is False or result.get("requeue_error"):
+                code = policy_error_http_status(err)
+            else:
+                code = 409
             return PlatformResponse(code, _json_bytes(result))
         assert ctx.user is not None
         record_audit(
@@ -3929,8 +4022,34 @@ def _handle_platform_request_body(
         payload = parse_client_payload(task)
         if not payload:
             return PlatformResponse(400, _json_bytes({"error": "missing_payload"}))
+        from issue_fix_bot.platform.execution_policy import (
+            ExecutionPolicyDenied,
+            authorize_platform_job_payload,
+            is_platform_agent_payload,
+            policy_error_http_status,
+        )
         from issue_fix_bot.platform.tasks import stamp_platform_task_id, upsert_task_from_queue_job
         from issue_fix_bot.queue import create_job_queue, load_queue_settings
+
+        if is_platform_agent_payload(payload):
+            # Ensure tenant stamp for later worker claim-time re-auth.
+            if payload.get("tenant_id") is None:
+                payload = {**payload, "tenant_id": ctx.tenant.id}
+            try:
+                authorize_platform_job_payload(
+                    store,
+                    tenant_id=ctx.tenant.id,
+                    payload=payload,
+                    source="http",
+                    actor_user_id=ctx.user.id if ctx.user else None,
+                    audit=True,
+                )
+            except ExecutionPolicyDenied as exc:
+                code = exc.verdict.error_code or "policy_denied"
+                return PlatformResponse(
+                    policy_error_http_status(code),
+                    _json_bytes({"error": code, "enqueued": False}),
+                )
 
         settings_q = load_queue_settings(repo_root=root)
         queue = create_job_queue(settings_q)

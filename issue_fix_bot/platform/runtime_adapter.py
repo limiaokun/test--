@@ -173,6 +173,7 @@ def build_client_payload(
         "mode": mode,
         "source": "platform_runtime_adapter",
         "adapter": ADAPTER_CLI,
+        "tenant_id": tenant_id,
         "agent_instance_id": instance.id,
         "template_id": instance.template_id,
         "template_version_id": instance.template_version_id,
@@ -283,6 +284,28 @@ def execute_agent_instance(
     resolved_repo = resolve_repository_for_instance(
         store, tenant_id=tenant_id, instance=instance, repository=repository
     )
+
+    from issue_fix_bot.platform.execution_policy import (
+        ExecutionPolicyDenied,
+        assert_execution_allowed,
+    )
+
+    gate_source = "orchestration" if (assignment_id or orchestration_run_id) else "runtime"
+    try:
+        assert_execution_allowed(
+            store,
+            tenant_id=tenant_id,
+            instance_id=instance.id,
+            orchestration_run_id=orchestration_run_id,
+            assignment_id=assignment.id if assignment else assignment_id,
+            source=gate_source,  # type: ignore[arg-type]
+            actor_user_id=created_by,
+            requested_mode=resolved_mode,
+            requested_repository=resolved_repo,
+            audit=True,
+        )
+    except ExecutionPolicyDenied as exc:
+        raise ValueError(exc.verdict.error_code or "policy_denied") from exc
 
     payload = build_client_payload(
         store=store,
@@ -463,7 +486,19 @@ def start_ready_assignments(
                     env=env,
                 )
             )
-        except ValueError:
-            # Skip assignments that lack repository / are not executable
+        except ValueError as exc:
+            code = str(exc) or "execute_failed"
+            store.append_orchestration_event(
+                tenant_id=tenant_id,
+                run_id=run_id,
+                event_type="assignment_enqueue_denied",
+                message=f"Assignment {assignment.id} 未能入队：{code}",
+                detail={
+                    "assignment_id": assignment.id,
+                    "agent_instance_id": assignment.agent_instance_id,
+                    "error": code,
+                },
+            )
+            # Skip assignments that lack repository / are not executable / policy denied
             continue
     return results

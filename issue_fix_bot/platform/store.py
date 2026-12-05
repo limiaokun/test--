@@ -359,8 +359,13 @@ class IntegrationPatchRow:
     status: str
     conflict_paths: list[str]
     notes: str | None
-    created_at: str
-    updated_at: str
+    apply_mode: str | None = None
+    content_sha256: str | None = None
+    validation_status: str = "UNVALIDATED"
+    base_sha: str | None = None
+    file_changes: list[str] | None = None
+    created_at: str = ""
+    updated_at: str = ""
 
 
 @dataclass(frozen=True)
@@ -2429,26 +2434,51 @@ class PlatformStore:
         status: str,
         conflict_paths: list[str] | None = None,
         notes: str | None = None,
+        apply_mode: str | None = None,
+        content_sha256: str | None = None,
+        validation_status: str | None = None,
+        base_sha: str | None = None,
+        file_changes: list[str] | None = None,
+        expected_status: str | None = None,
     ) -> IntegrationPatchRow | None:
         now = _iso(_utc_now())
         with self.db.connect() as conn:
-            conn.execute(
+            sql = (
                 "UPDATE integration_patches SET status=?, "
                 "conflict_paths_json=COALESCE(?, conflict_paths_json), "
-                "notes=COALESCE(?, notes), updated_at=? "
-                "WHERE id=? AND tenant_id=?",
-                (
-                    status,
-                    json.dumps(conflict_paths, ensure_ascii=False)
-                    if conflict_paths is not None
-                    else None,
-                    notes,
-                    now,
-                    patch_id,
-                    tenant_id,
-                ),
+                "notes=COALESCE(?, notes), "
+                "apply_mode=COALESCE(?, apply_mode), "
+                "content_sha256=COALESCE(?, content_sha256), "
+                "validation_status=COALESCE(?, validation_status), "
+                "base_sha=COALESCE(?, base_sha), "
+                "file_changes_json=COALESCE(?, file_changes_json), "
+                "updated_at=? "
+                "WHERE id=? AND tenant_id=?"
             )
+            params: list[Any] = [
+                status,
+                json.dumps(conflict_paths, ensure_ascii=False)
+                if conflict_paths is not None
+                else None,
+                notes,
+                apply_mode,
+                content_sha256,
+                validation_status,
+                base_sha,
+                json.dumps(file_changes, ensure_ascii=False)
+                if file_changes is not None
+                else None,
+                now,
+                patch_id,
+                tenant_id,
+            ]
+            if expected_status is not None:
+                sql += " AND status=?"
+                params.append(expected_status)
+            cur = conn.execute(sql, params)
             conn.commit()
+            if cur.rowcount == 0 and expected_status is not None:
+                return None
             row = conn.execute(
                 "SELECT * FROM integration_patches WHERE id = ? AND tenant_id = ?",
                 (patch_id, tenant_id),
@@ -4299,6 +4329,19 @@ class PlatformStore:
             paths = []
         if not isinstance(paths, list):
             paths = []
+        keys = row.keys() if hasattr(row, "keys") else []
+        file_raw = row["file_changes_json"] if "file_changes_json" in keys else None
+        try:
+            file_changes = json.loads(file_raw) if file_raw else []
+        except (TypeError, json.JSONDecodeError):
+            file_changes = []
+        if not isinstance(file_changes, list):
+            file_changes = []
+        validation = (
+            row["validation_status"]
+            if "validation_status" in keys and row["validation_status"]
+            else "UNVALIDATED"
+        )
         return IntegrationPatchRow(
             id=row["id"],
             integration_run_id=row["integration_run_id"],
@@ -4310,6 +4353,11 @@ class PlatformStore:
             status=row["status"],
             conflict_paths=[str(p) for p in paths],
             notes=row["notes"],
+            apply_mode=row["apply_mode"] if "apply_mode" in keys else None,
+            content_sha256=row["content_sha256"] if "content_sha256" in keys else None,
+            validation_status=str(validation),
+            base_sha=row["base_sha"] if "base_sha" in keys else None,
+            file_changes=[str(p) for p in file_changes],
             created_at=row["created_at"],
             updated_at=row["updated_at"],
         )

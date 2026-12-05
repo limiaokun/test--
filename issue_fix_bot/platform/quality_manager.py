@@ -41,15 +41,33 @@ def ensure_quality_for_publish(
     integration_run_id: str,
     repo_root: Path,
     repository: str | None,
+    require_passed: bool = True,
 ) -> None:
-    """Raise if a configured test_command exists but latest quality is not green."""
+    """Gate formal publish on quality.
+
+    B2: formal path requires PASSED when test_command is configured.
+    SKIPPED is not treated as PASSED. When no test_command is configured,
+    formal publish raises ``quality_skipped`` (must not silently pass).
+    """
     command, _timeout = resolve_test_command(repo_root, repository=repository)
-    if not command:
-        return
     latest = store.latest_quality_run(
         tenant_id=tenant_id, integration_run_id=integration_run_id
     )
-    if latest is None or latest.status not in {"PASSED", "SKIPPED"}:
+    if not command:
+        if require_passed:
+            # No configured tests: still require an explicit quality run marked SKIPPED
+            # is insufficient for formal publish — callers must set allow via product later.
+            raise ValueError("quality_skipped")
+        return
+    if latest is None:
+        raise ValueError("quality_required")
+    if require_passed:
+        if latest.status == "SKIPPED":
+            raise ValueError("quality_skipped")
+        if latest.status != "PASSED":
+            raise ValueError("quality_not_passed")
+        return
+    if latest.status not in {"PASSED", "SKIPPED", "FAILED"}:
         raise ValueError("quality_required")
 
 
