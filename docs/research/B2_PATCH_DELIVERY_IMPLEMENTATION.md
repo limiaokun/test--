@@ -3,6 +3,7 @@
 > 日期：2026-12-05 · Agent A  
 > 前置：B1 CONDITIONAL PASS（`B1_POLICY_SIGNOFF.md`）  
 > 现状分析：`B2_STATUS_ANALYSIS.md`  
+> Git Commit：`f21d52c88af799140783be8c263eb1f7ea3ec637`  
 > **本报告不宣称 B2 验收通过**；交付独立 QA（Agent B）。
 
 ---
