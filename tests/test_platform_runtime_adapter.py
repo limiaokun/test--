@@ -231,4 +231,5 @@ def test_orchestration_start_enqueues_ready(tmp_path: Path) -> None:
     assert detail is not None and detail.status == 200
     detail_body = json.loads(detail.body)
     assert len(detail_body["executions"]) >= 1
-    assert any(a["status"] == "RUNNING" for a in detail_body["assignments"])
+    # B4: after scheduler dispatch, Assignment stays QUEUED until worker claim
+    assert any(a["status"] == "QUEUED" for a in detail_body["assignments"])

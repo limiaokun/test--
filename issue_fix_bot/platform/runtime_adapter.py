@@ -34,7 +34,15 @@ _ROLE_TO_MODE: dict[str, str] = {
 }
 
 _EXECUTABLE_INSTANCE_STATUSES = frozenset(
-    {"CREATED", "READY", "FAILED", "QUEUED", "SUCCEEDED"}
+    {
+        "CREATED",
+        "READY",
+        "FAILED",
+        "QUEUED",
+        "SUCCEEDED",
+        "AVAILABLE",
+        "BUSY",
+    }
 )
 _BLOCKED_INSTANCE_STATUSES = frozenset({"RUNNING", "CANCELLED"})
 
@@ -218,11 +226,13 @@ def execute_agent_instance(
     created_by: int | None = None,
     env: dict[str, str] | None = None,
     collect_only: bool = False,
+    dispatch_attempt_id: str | None = None,
+    already_queued_status: bool = False,
 ) -> ExecuteResult:
     instance = store.get_agent_instance(tenant_id=tenant_id, instance_id=instance_id)
     if instance is None:
         raise ValueError("instance_not_found")
-    if instance.status in _BLOCKED_INSTANCE_STATUSES:
+    if instance.status in _BLOCKED_INSTANCE_STATUSES | {"DISABLED", "OFFLINE"}:
         raise ValueError("instance_not_executable")
 
     # COST-004/005: hard stop when daily budget is exhausted.
@@ -235,6 +245,8 @@ def execute_agent_instance(
         "FAILED",
         "QUEUED",
         "SUCCEEDED",
+        "AVAILABLE",
+        "BUSY",
     }:
         # Allow unknown future statuses only if not RUNNING/CANCELLED
         pass
@@ -329,12 +341,16 @@ def execute_agent_instance(
         store=store,
     )
 
+    if dispatch_attempt_id:
+        payload = {**payload, "dispatch_attempt_id": dispatch_attempt_id}
+
     settings_q = load_queue_settings(repo_root=repo_root)
     queue = create_job_queue(settings_q)
+    # B4: idempotent enqueue via delivery_id == dispatch_attempt_id when present.
     job = queue.enqueue(
         repository=resolved_repo,
         client_payload=payload,
-        delivery_id=None,
+        delivery_id=dispatch_attempt_id,
         reason=f"dispatch {resolved_mode} (agent {instance.id})",
     )
     stamped = stamp_platform_task_id(job)
@@ -342,7 +358,7 @@ def execute_agent_instance(
     task = upsert_task_from_queue_job(store, stamped, tenant_id=tenant_id)
     store.create_task_attempt(
         task_id=stamped.id,
-        attempt_no=1,
+        attempt_no=max(1, int(stamped.attempts or 1)),
         status="queued",
         error=f"runtime adapter enqueue for {instance.id}",
         finished=False,
@@ -384,20 +400,29 @@ def execute_agent_instance(
         ),
         "agent_execution_id": execution.id,
         "correlation_id": get_correlation_id() or new_correlation_id(),
+        "dispatch_attempt_id": dispatch_attempt_id,
     }
     stamped.client_payload = {**dict(stamped.client_payload or {}), **payload_extra}
     queue.save(stamped)
+    # Keep BUSY if scheduler already acquired a slot; else legacy RUNNING.
+    next_inst_status = "BUSY" if already_queued_status else "RUNNING"
     updated_instance = store.update_agent_instance_status(
         tenant_id=tenant_id,
         instance_id=instance.id,
-        status="RUNNING",
+        status=next_inst_status,
     )
     assert updated_instance is not None
     if assignment is not None:
+        # B4: stay QUEUED until worker claim when already_queued_status;
+        # legacy HTTP execute still moves to RUNNING after enqueue.
+        asg_status = "QUEUED" if already_queued_status else "RUNNING"
         assignment = store.update_orchestration_assignment_status(
             tenant_id=tenant_id,
             assignment_id=assignment.id,
-            status="RUNNING",
+            status=asg_status,
+            queue_job_id=stamped.id,
+            platform_task_id=stamped.id,
+            dispatch_attempt_id=dispatch_attempt_id,
         )
         if orchestration_run_id:
             store.append_orchestration_event(
@@ -413,6 +438,7 @@ def execute_agent_instance(
                     "sandbox_id": sandbox.id,
                     "mode": resolved_mode,
                     "repository": resolved_repo,
+                    "dispatch_attempt_id": dispatch_attempt_id,
                 },
             )
 
@@ -438,67 +464,16 @@ def start_ready_assignments(
     env: dict[str, str] | None = None,
     max_to_start: int | None = None,
 ) -> list[ExecuteResult]:
-    """Enqueue READY assignments for a RUNNING orchestration (respect concurrency)."""
-    run = store.get_orchestration_run(tenant_id=tenant_id, run_id=run_id)
-    if run is None:
-        raise ValueError("orchestration_not_found")
-    if run.status != "RUNNING":
-        return []
+    """B4: delegate to scheduler_tick (READY/RETRY_PENDING → QUEUED dual-write)."""
+    from issue_fix_bot.platform.assignment_scheduler import scheduler_tick
 
-    assignments = store.list_orchestration_assignments(tenant_id=tenant_id, run_id=run_id)
-    by_task = {a.plan_task_id: a for a in assignments if a.plan_task_id}
-    ready = [
-        a
-        for a in assignments
-        if a.status == "READY" and a.agent_instance_id
-    ]
-    ready.sort(key=lambda a: (a.parallel_group, a.sort_order, a.created_at))
-
-    running = sum(1 for a in assignments if a.status == "RUNNING")
-    budget = max(0, int(run.max_concurrency) - running)
-    if max_to_start is not None:
-        budget = min(budget, max(0, int(max_to_start)))
-
-    results: list[ExecuteResult] = []
-    for assignment in ready:
-        if len(results) >= budget:
-            break
-        deps_ok = True
-        for dep in assignment.depends_on:
-            dep_asg = by_task.get(dep)
-            if dep_asg is None:
-                continue
-            if dep_asg.status != "SUCCEEDED":
-                deps_ok = False
-                break
-        if not deps_ok:
-            continue
-        try:
-            results.append(
-                execute_agent_instance(
-                    store,
-                    tenant_id=tenant_id,
-                    instance_id=assignment.agent_instance_id or "",
-                    repo_root=repo_root,
-                    assignment_id=assignment.id,
-                    orchestration_run_id=run_id,
-                    created_by=created_by,
-                    env=env,
-                )
-            )
-        except ValueError as exc:
-            code = str(exc) or "execute_failed"
-            store.append_orchestration_event(
-                tenant_id=tenant_id,
-                run_id=run_id,
-                event_type="assignment_enqueue_denied",
-                message=f"Assignment {assignment.id} 未能入队：{code}",
-                detail={
-                    "assignment_id": assignment.id,
-                    "agent_instance_id": assignment.agent_instance_id,
-                    "error": code,
-                },
-            )
-            # Skip assignments that lack repository / are not executable / policy denied
-            continue
-    return results
+    disp = scheduler_tick(
+        store,
+        tenant_id=tenant_id,
+        run_id=run_id,
+        repo_root=repo_root,
+        created_by=created_by,
+        env=env,
+        max_to_start=max_to_start,
+    )
+    return [d.execute for d in disp if d.ok and d.execute is not None]

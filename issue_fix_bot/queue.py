@@ -455,11 +455,13 @@ def process_one_job(
         # B1.1: claim-time re-auth closes Gate→enqueue TOCTOU for platform agent jobs.
         if is_platform_agent_payload(job.client_payload):
             denied_reason: str | None = None
+            claim_store = None
+            claim_tenant_id: int | None = None
             try:
                 from issue_fix_bot.platform.bindings import open_platform_store
 
-                store = open_platform_store(repo_root=repo_root, env=token_env)
-                if store is None:
+                claim_store = open_platform_store(repo_root=repo_root, env=token_env)
+                if claim_store is None:
                     denied_reason = "policy_denied: platform_store_unavailable"
                 else:
                     payload = (
@@ -467,15 +469,15 @@ def process_one_job(
                         if isinstance(job.client_payload, dict)
                         else {}
                     )
-                    tenant_id = resolve_tenant_id_for_platform_payload(
-                        store, payload, repository=job.repository
+                    claim_tenant_id = resolve_tenant_id_for_platform_payload(
+                        claim_store, payload, repository=job.repository
                     )
-                    if tenant_id is None:
+                    if claim_tenant_id is None:
                         denied_reason = "policy_denied: tenant_unresolved"
                     else:
                         authorize_platform_job_payload(
-                            store,
-                            tenant_id=tenant_id,
+                            claim_store,
+                            tenant_id=claim_tenant_id,
                             payload=payload,
                             source="other",
                             audit=True,
@@ -487,6 +489,26 @@ def process_one_job(
                 final_denied = queue.load(job.id) or job
                 sync_task_from_queue_job(final_denied, repo_root=repo_root)
                 return final_denied
+            # B4: after claim+auth, advance Assignment QUEUED → RUNNING
+            try:
+                payload_asg = (
+                    dict(job.client_payload)
+                    if isinstance(job.client_payload, dict)
+                    else {}
+                )
+                asg_id = str(payload_asg.get("assignment_id") or "").strip()
+                if asg_id and claim_store is not None and claim_tenant_id is not None:
+                    from issue_fix_bot.platform.assignment_scheduler import (
+                        mark_assignment_started_on_claim,
+                    )
+
+                    mark_assignment_started_on_claim(
+                        claim_store,
+                        tenant_id=claim_tenant_id,
+                        assignment_id=asg_id,
+                    )
+            except Exception:  # noqa: BLE001 - never block job on status mirror
+                pass
 
         if is_validation_job(job.client_payload):
             ok, reason = process_validation_job(

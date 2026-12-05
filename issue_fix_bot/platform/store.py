@@ -231,9 +231,11 @@ class AgentInstanceRow:
     status: str
     prompt_override: str | None
     model_override: str | None
-    created_by: int | None
-    created_at: str
-    updated_at: str
+    max_concurrent_assignments: int = 1
+    running_assignment_count: int = 0
+    created_by: int | None = None
+    created_at: str = ""
+    updated_at: str = ""
 
 
 @dataclass(frozen=True)
@@ -271,8 +273,21 @@ class OrchestrationAssignmentRow:
     depends_on: list[str]
     status: str
     sort_order: int
-    created_at: str
-    updated_at: str
+    priority: int = 0
+    required_capabilities: list[str] | None = None
+    retry_count: int = 0
+    max_retries: int = 2
+    failure_reason: str | None = None
+    dispatch_attempt_id: str | None = None
+    queue_job_id: str | None = None
+    platform_task_id: str | None = None
+    completion_execution_id: str | None = None
+    concurrency_released: int = 0
+    started_at: str | None = None
+    queued_at: str | None = None
+    completed_at: str | None = None
+    created_at: str = ""
+    updated_at: str = ""
 
 
 @dataclass(frozen=True)
@@ -3617,20 +3632,149 @@ class PlatformStore:
         tenant_id: int,
         assignment_id: str,
         status: str,
+        expected_status: str | list[str] | None = None,
+        expected_concurrency_released: int | None = None,
+        failure_reason: str | None = None,
+        dispatch_attempt_id: str | None = None,
+        queue_job_id: str | None = None,
+        platform_task_id: str | None = None,
+        completion_execution_id: str | None = None,
+        concurrency_released: int | None = None,
+        retry_count: int | None = None,
+        priority: int | None = None,
+        required_capabilities: list[str] | None = None,
+        queued_at: str | None = None,
+        started_at: str | None = None,
+        completed_at: str | None = None,
+        clear_failure_reason: bool = False,
     ) -> OrchestrationAssignmentRow | None:
         now = _iso(_utc_now())
+        sets = ["status=?", "updated_at=?"]
+        params: list[Any] = [status, now]
+        if failure_reason is not None or clear_failure_reason:
+            sets.append("failure_reason=?")
+            params.append(None if clear_failure_reason else failure_reason)
+        if dispatch_attempt_id is not None:
+            sets.append("dispatch_attempt_id=?")
+            params.append(dispatch_attempt_id)
+        if queue_job_id is not None:
+            sets.append("queue_job_id=?")
+            params.append(queue_job_id)
+        if platform_task_id is not None:
+            sets.append("platform_task_id=?")
+            params.append(platform_task_id)
+        if completion_execution_id is not None:
+            sets.append("completion_execution_id=?")
+            params.append(completion_execution_id)
+        if concurrency_released is not None:
+            sets.append("concurrency_released=?")
+            params.append(int(concurrency_released))
+        if retry_count is not None:
+            sets.append("retry_count=?")
+            params.append(int(retry_count))
+        if priority is not None:
+            sets.append("priority=?")
+            params.append(int(priority))
+        if required_capabilities is not None:
+            sets.append("required_capabilities_json=?")
+            params.append(json.dumps(required_capabilities, ensure_ascii=False))
+        if queued_at is not None:
+            sets.append("queued_at=?")
+            params.append(queued_at)
+        if started_at is not None:
+            sets.append("started_at=?")
+            params.append(started_at)
+        if completed_at is not None:
+            sets.append("completed_at=?")
+            params.append(completed_at)
+        sql = (
+            f"UPDATE orchestration_assignments SET {', '.join(sets)} "
+            "WHERE id=? AND tenant_id=?"
+        )
+        params.extend([assignment_id, tenant_id])
+        if expected_status is not None:
+            if isinstance(expected_status, str):
+                sql += " AND status=?"
+                params.append(expected_status)
+            else:
+                placeholders = ",".join("?" for _ in expected_status)
+                sql += f" AND status IN ({placeholders})"
+                params.extend(list(expected_status))
+        if expected_concurrency_released is not None:
+            sql += " AND COALESCE(concurrency_released,0)=?"
+            params.append(int(expected_concurrency_released))
         with self.db.connect() as conn:
-            conn.execute(
-                "UPDATE orchestration_assignments SET status=?, updated_at=? "
-                "WHERE id=? AND tenant_id=?",
-                (status, now, assignment_id, tenant_id),
-            )
+            cur = conn.execute(sql, params)
             conn.commit()
+            if cur.rowcount == 0 and (
+                expected_status is not None
+                or expected_concurrency_released is not None
+            ):
+                return None
             row = conn.execute(
                 "SELECT * FROM orchestration_assignments WHERE id = ? AND tenant_id = ?",
                 (assignment_id, tenant_id),
             ).fetchone()
         return None if row is None else self._orchestration_assignment_from_row(row)
+
+    def acquire_agent_assignment_slot(
+        self, *, tenant_id: int, instance_id: str
+    ) -> AgentInstanceRow | None:
+        """Atomically increment running_assignment_count if under max and not disabled."""
+        now = _iso(_utc_now())
+        with self.db.connect() as conn:
+            cur = conn.execute(
+                "UPDATE agent_instances SET "
+                "running_assignment_count = running_assignment_count + 1, "
+                "status='BUSY', updated_at=? "
+                "WHERE id=? AND tenant_id=? "
+                "AND COALESCE(status,'') NOT IN ('DISABLED','OFFLINE') "
+                "AND COALESCE(running_assignment_count,0) < "
+                "COALESCE(max_concurrent_assignments,1)",
+                (now, instance_id, tenant_id),
+            )
+            conn.commit()
+            if cur.rowcount == 0:
+                return None
+            row = conn.execute(
+                "SELECT * FROM agent_instances WHERE id=? AND tenant_id=?",
+                (instance_id, tenant_id),
+            ).fetchone()
+        return None if row is None else self._agent_instance_from_row(row)
+
+    def release_agent_assignment_slot(
+        self, *, tenant_id: int, instance_id: str
+    ) -> AgentInstanceRow | None:
+        now = _iso(_utc_now())
+        with self.db.connect() as conn:
+            conn.execute(
+                "UPDATE agent_instances SET "
+                "running_assignment_count = CASE "
+                "WHEN COALESCE(running_assignment_count,0) > 0 "
+                "THEN running_assignment_count - 1 ELSE 0 END, "
+                "status=CASE "
+                "WHEN COALESCE(running_assignment_count,0) <= 1 "
+                "AND COALESCE(status,'') NOT IN ('DISABLED','OFFLINE','FAILED') "
+                "THEN 'AVAILABLE' ELSE status END, "
+                "updated_at=? "
+                "WHERE id=? AND tenant_id=?",
+                (now, instance_id, tenant_id),
+            )
+            # Fix AVAILABLE when count hits 0 after decrement (SQLite evaluates SET
+            # using old row values for CASE on status above — re-sync).
+            conn.execute(
+                "UPDATE agent_instances SET status='AVAILABLE', updated_at=? "
+                "WHERE id=? AND tenant_id=? "
+                "AND COALESCE(running_assignment_count,0)=0 "
+                "AND COALESCE(status,'') NOT IN ('DISABLED','OFFLINE')",
+                (now, instance_id, tenant_id),
+            )
+            conn.commit()
+            row = conn.execute(
+                "SELECT * FROM agent_instances WHERE id=? AND tenant_id=?",
+                (instance_id, tenant_id),
+            ).fetchone()
+        return None if row is None else self._agent_instance_from_row(row)
 
     def append_orchestration_event(
         self,
@@ -4172,6 +4316,13 @@ class PlatformStore:
     def _agent_instance_from_row(row: Any) -> AgentInstanceRow:
         project_raw = row["project_id"]
         created_by = row["created_by"]
+        keys = row.keys() if hasattr(row, "keys") else []
+        max_c = 1
+        run_c = 0
+        if "max_concurrent_assignments" in keys and row["max_concurrent_assignments"] is not None:
+            max_c = int(row["max_concurrent_assignments"])
+        if "running_assignment_count" in keys and row["running_assignment_count"] is not None:
+            run_c = int(row["running_assignment_count"])
         return AgentInstanceRow(
             id=row["id"],
             tenant_id=int(row["tenant_id"]),
@@ -4184,6 +4335,8 @@ class PlatformStore:
             status=row["status"],
             prompt_override=row["prompt_override"],
             model_override=row["model_override"],
+            max_concurrent_assignments=max_c,
+            running_assignment_count=run_c,
             created_by=None if created_by is None else int(created_by),
             created_at=row["created_at"],
             updated_at=row["updated_at"],
@@ -4229,6 +4382,20 @@ class PlatformStore:
             depends = []
         if not isinstance(depends, list):
             depends = []
+        keys = row.keys() if hasattr(row, "keys") else []
+
+        def _col(name: str, default: Any = None) -> Any:
+            if name not in keys:
+                return default
+            return row[name]
+
+        caps_raw = _col("required_capabilities_json") or "[]"
+        try:
+            caps = json.loads(caps_raw) if caps_raw else []
+        except (TypeError, json.JSONDecodeError):
+            caps = []
+        if not isinstance(caps, list):
+            caps = []
         return OrchestrationAssignmentRow(
             id=row["id"],
             run_id=row["run_id"],
@@ -4241,6 +4408,19 @@ class PlatformStore:
             depends_on=[str(d) for d in depends],
             status=row["status"],
             sort_order=int(row["sort_order"] or 0),
+            priority=int(_col("priority") or 0),
+            required_capabilities=[str(c) for c in caps],
+            retry_count=int(_col("retry_count") or 0),
+            max_retries=int(_col("max_retries") if _col("max_retries") is not None else 2),
+            failure_reason=_col("failure_reason"),
+            dispatch_attempt_id=_col("dispatch_attempt_id"),
+            queue_job_id=_col("queue_job_id"),
+            platform_task_id=_col("platform_task_id"),
+            completion_execution_id=_col("completion_execution_id"),
+            concurrency_released=int(_col("concurrency_released") or 0),
+            started_at=_col("started_at"),
+            queued_at=_col("queued_at"),
+            completed_at=_col("completed_at"),
             created_at=row["created_at"],
             updated_at=row["updated_at"],
         )

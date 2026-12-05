@@ -87,7 +87,9 @@ _AGENT_TEMPLATE_SKILLS_RE = re.compile(
     r"^/api/agents/templates/([^/]+)/skills$"
 )
 _ORCH_ID_RE = re.compile(r"^/api/orchestrations/([^/]+)$")
-_ORCH_ACTION_RE = re.compile(r"^/api/orchestrations/([^/]+)/(start|pause|resume|cancel|complete|replan)$")
+_ORCH_ACTION_RE = re.compile(r"^/api/orchestrations/([^/]+)/(start|pause|resume|cancel|complete|replan|tick)$")
+_ASSIGNMENT_ID_RE = re.compile(r"^/api/assignments/([^/]+)$")
+_ASSIGNMENT_ACTION_RE = re.compile(r"^/api/assignments/([^/]+)/(cancel)$")
 
 _ALLOWED_REQ_TYPES = {"Feature", "Bug", "Chore", "Docs", "Refactor", "Other"}
 _ALLOWED_REQ_PRIORITIES = {"low", "medium", "high", "critical"}
@@ -332,7 +334,27 @@ def _orchestration_assignment_dict(assignment) -> dict[str, Any]:
         "parallel_group": assignment.parallel_group,
         "depends_on": assignment.depends_on,
         "status": assignment.status,
+        "status_alias": (
+            "ASSIGNED" if assignment.status == "READY" else assignment.status
+        ),
         "sort_order": assignment.sort_order,
+        "priority": getattr(assignment, "priority", 0) or 0,
+        "required_capabilities": list(
+            getattr(assignment, "required_capabilities", None) or []
+        ),
+        "retry_count": getattr(assignment, "retry_count", 0) or 0,
+        "max_retries": getattr(assignment, "max_retries", 2) or 2,
+        "failure_reason": getattr(assignment, "failure_reason", None),
+        "dispatch_attempt_id": getattr(assignment, "dispatch_attempt_id", None),
+        "queue_job_id": getattr(assignment, "queue_job_id", None),
+        "platform_task_id": getattr(assignment, "platform_task_id", None),
+        "completion_execution_id": getattr(
+            assignment, "completion_execution_id", None
+        ),
+        "concurrency_released": getattr(assignment, "concurrency_released", 0) or 0,
+        "queued_at": getattr(assignment, "queued_at", None),
+        "started_at": getattr(assignment, "started_at", None),
+        "completed_at": getattr(assignment, "completed_at", None),
         "created_at": assignment.created_at,
         "updated_at": assignment.updated_at,
     }
@@ -2375,6 +2397,70 @@ def _handle_platform_request_body(
                     reason = payload.get("reason")
             except json.JSONDecodeError:
                 return PlatformResponse(400, _json_bytes({"error": "invalid_json"}))
+
+        def _run_scheduler_tick() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+            from issue_fix_bot.platform.assignment_scheduler import scheduler_tick
+
+            executions_out: list[dict[str, Any]] = []
+            dispatched_out: list[dict[str, Any]] = []
+            try:
+                tick_results = scheduler_tick(
+                    store,
+                    tenant_id=ctx.tenant.id,
+                    run_id=run_id,
+                    repo_root=root,
+                    created_by=ctx.user.id,
+                    env=env,
+                )
+                for d in tick_results:
+                    if d.ok and d.execute is not None:
+                        executions_out.append(
+                            _agent_execution_dict(d.execute.execution)
+                        )
+                    if d.assignment is not None:
+                        dispatched_out.append(
+                            {
+                                "ok": d.ok,
+                                "error": d.error,
+                                "assignment": _orchestration_assignment_dict(
+                                    d.assignment
+                                ),
+                            }
+                        )
+            except ValueError:
+                return [], []
+            return executions_out, dispatched_out
+
+        if action == "tick":
+            run = store.get_orchestration_run(tenant_id=ctx.tenant.id, run_id=run_id)
+            if run is None:
+                return PlatformResponse(404, _json_bytes({"error": "not_found"}))
+            started_executions, dispatched = _run_scheduler_tick()
+            record_audit(
+                store,
+                tenant_id=ctx.tenant.id,
+                user_id=ctx.user.id,
+                action="orchestration.tick",
+                resource_type="orchestration",
+                resource_id=run_id,
+                detail={
+                    "status": run.status,
+                    "started_executions": len(started_executions),
+                    "dispatched": len(dispatched),
+                },
+            )
+            return PlatformResponse(
+                200,
+                _json_bytes(
+                    {
+                        "ok": True,
+                        "orchestration": _orchestration_dict(run),
+                        "executions": started_executions,
+                        "dispatched": dispatched,
+                    }
+                ),
+            )
+
         try:
             run = store.transition_orchestration_run(
                 tenant_id=ctx.tenant.id,
@@ -2388,23 +2474,9 @@ def _handle_platform_request_body(
             status_code = 404 if code.endswith("not_found") else 400
             return PlatformResponse(status_code, _json_bytes({"error": code}))
         started_executions: list[dict[str, Any]] = []
+        dispatched: list[dict[str, Any]] = []
         if action == "start":
-            from issue_fix_bot.platform.runtime_adapter import start_ready_assignments
-
-            try:
-                results = start_ready_assignments(
-                    store,
-                    tenant_id=ctx.tenant.id,
-                    run_id=run_id,
-                    repo_root=root,
-                    created_by=ctx.user.id,
-                    env=env,
-                )
-                started_executions = [
-                    _agent_execution_dict(r.execution) for r in results
-                ]
-            except ValueError:
-                started_executions = []
+            started_executions, dispatched = _run_scheduler_tick()
         record_audit(
             store,
             tenant_id=ctx.tenant.id,
@@ -2415,6 +2487,7 @@ def _handle_platform_request_body(
             detail={
                 "status": run.status,
                 "started_executions": len(started_executions),
+                "dispatched": len(dispatched),
             },
         )
         return PlatformResponse(
@@ -2424,6 +2497,7 @@ def _handle_platform_request_body(
                     "ok": True,
                     "orchestration": _orchestration_dict(run),
                     "executions": started_executions,
+                    "dispatched": dispatched,
                 }
             ),
         )
@@ -2463,6 +2537,65 @@ def _handle_platform_request_body(
                     }
                 ),
             )
+
+    asg_action = _ASSIGNMENT_ACTION_RE.match(route)
+    if asg_action:
+        denied = require_user(ctx)
+        if denied:
+            return denied
+        assert ctx.tenant is not None
+        assert ctx.user is not None
+        if method != "POST":
+            return PlatformResponse(405, _json_bytes({"error": "method_not_allowed"}))
+        assignment_id, asg_act = asg_action.group(1), asg_action.group(2)
+        reason = "cancelled"
+        if body:
+            try:
+                payload = json.loads(body.decode("utf-8") or "{}")
+                if isinstance(payload.get("reason"), str) and payload.get("reason"):
+                    reason = str(payload.get("reason"))
+            except json.JSONDecodeError:
+                return PlatformResponse(400, _json_bytes({"error": "invalid_json"}))
+        if asg_act == "cancel":
+            from issue_fix_bot.platform.assignment_scheduler import cancel_assignment
+
+            updated = cancel_assignment(
+                store,
+                tenant_id=ctx.tenant.id,
+                assignment_id=assignment_id,
+                actor_user_id=ctx.user.id,
+                reason=reason,
+            )
+            if updated is None:
+                return PlatformResponse(404, _json_bytes({"error": "not_found"}))
+            return PlatformResponse(
+                200,
+                _json_bytes(
+                    {
+                        "ok": True,
+                        "assignment": _orchestration_assignment_dict(updated),
+                    }
+                ),
+            )
+
+    asg_match = _ASSIGNMENT_ID_RE.match(route)
+    if asg_match:
+        denied = require_user(ctx)
+        if denied:
+            return denied
+        assert ctx.tenant is not None
+        if method != "GET":
+            return PlatformResponse(405, _json_bytes({"error": "method_not_allowed"}))
+        assignment_id = asg_match.group(1)
+        assignment = store.get_orchestration_assignment(
+            tenant_id=ctx.tenant.id, assignment_id=assignment_id
+        )
+        if assignment is None:
+            return PlatformResponse(404, _json_bytes({"error": "not_found"}))
+        return PlatformResponse(
+            200,
+            _json_bytes({"assignment": _orchestration_assignment_dict(assignment)}),
+        )
 
     if method == "GET" and route == "/api/sandboxes":
         denied = require_user(ctx)

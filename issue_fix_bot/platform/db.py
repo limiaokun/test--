@@ -237,6 +237,8 @@ CREATE TABLE IF NOT EXISTS agent_instances (
   status TEXT NOT NULL DEFAULT 'CREATED',
   prompt_override TEXT,
   model_override TEXT,
+  max_concurrent_assignments INTEGER NOT NULL DEFAULT 1,
+  running_assignment_count INTEGER NOT NULL DEFAULT 0,
   created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
@@ -275,6 +277,19 @@ CREATE TABLE IF NOT EXISTS orchestration_assignments (
   depends_on_json TEXT,
   status TEXT NOT NULL DEFAULT 'PENDING',
   sort_order INTEGER NOT NULL DEFAULT 0,
+  priority INTEGER NOT NULL DEFAULT 0,
+  required_capabilities_json TEXT,
+  retry_count INTEGER NOT NULL DEFAULT 0,
+  max_retries INTEGER NOT NULL DEFAULT 2,
+  failure_reason TEXT,
+  dispatch_attempt_id TEXT,
+  queue_job_id TEXT,
+  platform_task_id TEXT,
+  completion_execution_id TEXT,
+  concurrency_released INTEGER NOT NULL DEFAULT 0,
+  started_at TEXT,
+  queued_at TEXT,
+  completed_at TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -1136,6 +1151,8 @@ class PlatformDB:
               status TEXT NOT NULL DEFAULT 'CREATED',
               prompt_override TEXT,
               model_override TEXT,
+              max_concurrent_assignments INTEGER NOT NULL DEFAULT 1,
+              running_assignment_count INTEGER NOT NULL DEFAULT 0,
               created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
               created_at TEXT NOT NULL,
               updated_at TEXT NOT NULL
@@ -1192,6 +1209,19 @@ class PlatformDB:
               depends_on_json TEXT,
               status TEXT NOT NULL DEFAULT 'PENDING',
               sort_order INTEGER NOT NULL DEFAULT 0,
+              priority INTEGER NOT NULL DEFAULT 0,
+              required_capabilities_json TEXT,
+              retry_count INTEGER NOT NULL DEFAULT 0,
+              max_retries INTEGER NOT NULL DEFAULT 2,
+              failure_reason TEXT,
+              dispatch_attempt_id TEXT,
+              queue_job_id TEXT,
+              platform_task_id TEXT,
+              completion_execution_id TEXT,
+              concurrency_released INTEGER NOT NULL DEFAULT 0,
+              started_at TEXT,
+              queued_at TEXT,
+              completed_at TEXT,
               created_at TEXT NOT NULL,
               updated_at TEXT NOT NULL
             )
@@ -1620,3 +1650,40 @@ class PlatformDB:
                 "UPDATE integration_patches SET validation_status='UNVALIDATED' "
                 "WHERE validation_status IS NULL OR validation_status=''"
             )
+
+        # B4: Assignment scheduler columns + agent concurrency
+        asg_cols = {
+            row[1]
+            for row in conn.execute(
+                "PRAGMA table_info(orchestration_assignments)"
+            ).fetchall()
+        }
+        for col, decl in (
+            ("priority", "INTEGER NOT NULL DEFAULT 0"),
+            ("required_capabilities_json", "TEXT"),
+            ("retry_count", "INTEGER NOT NULL DEFAULT 0"),
+            ("max_retries", "INTEGER NOT NULL DEFAULT 2"),
+            ("failure_reason", "TEXT"),
+            ("dispatch_attempt_id", "TEXT"),
+            ("queue_job_id", "TEXT"),
+            ("platform_task_id", "TEXT"),
+            ("completion_execution_id", "TEXT"),
+            ("concurrency_released", "INTEGER NOT NULL DEFAULT 0"),
+            ("started_at", "TEXT"),
+            ("queued_at", "TEXT"),
+            ("completed_at", "TEXT"),
+        ):
+            if col not in asg_cols:
+                conn.execute(
+                    f"ALTER TABLE orchestration_assignments ADD COLUMN {col} {decl}"
+                )
+        inst_cols = {
+            row[1]
+            for row in conn.execute("PRAGMA table_info(agent_instances)").fetchall()
+        }
+        for col, decl in (
+            ("max_concurrent_assignments", "INTEGER NOT NULL DEFAULT 1"),
+            ("running_assignment_count", "INTEGER NOT NULL DEFAULT 0"),
+        ):
+            if col not in inst_cols:
+                conn.execute(f"ALTER TABLE agent_instances ADD COLUMN {col} {decl}")

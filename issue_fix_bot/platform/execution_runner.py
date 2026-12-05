@@ -305,6 +305,18 @@ def run_local_sandbox_job(
         platform_store.update_agent_execution_status(
             tenant_id=tenant_id, execution_id=execution_id, status="RUNNING"
         )
+    # B4: QUEUED → RUNNING on worker claim/start
+    assignment_id = str(payload.get("assignment_id") or "").strip() or None
+    if assignment_id:
+        from issue_fix_bot.platform.assignment_scheduler import (
+            mark_assignment_started_on_claim,
+        )
+
+        mark_assignment_started_on_claim(
+            platform_store,
+            tenant_id=tenant_id,
+            assignment_id=assignment_id,
+        )
 
     try:
         context = build_platform_run_context(
@@ -420,11 +432,24 @@ def run_local_sandbox_job(
                 status="SUCCEEDED" if result.status == "success" else "FAILED",
                 error=result.error,
             )
-            # Mark instance ready again after one-shot execution.
             execution = platform_store.get_agent_execution(
                 tenant_id=tenant_id, execution_id=execution_id
             )
-            if execution is not None:
+            if execution is not None and execution.assignment_id:
+                from issue_fix_bot.platform.assignment_scheduler import (
+                    complete_assignment_from_execution,
+                )
+
+                complete_assignment_from_execution(
+                    platform_store,
+                    tenant_id=tenant_id,
+                    execution_id=execution_id,
+                    repo_root=repo_root,
+                    env=env if isinstance(env, dict) else None,
+                    tick=True,
+                )
+            elif execution is not None:
+                # Legacy one-shot without Assignment: keep prior instance terminal status.
                 platform_store.update_agent_instance_status(
                     tenant_id=tenant_id,
                     instance_id=execution.agent_instance_id,
@@ -452,6 +477,22 @@ def run_local_sandbox_job(
                 status="FAILED",
                 error=f"{type(exc).__name__}: {exc}",
             )
+            execution = platform_store.get_agent_execution(
+                tenant_id=tenant_id, execution_id=execution_id
+            )
+            if execution is not None and execution.assignment_id:
+                from issue_fix_bot.platform.assignment_scheduler import (
+                    complete_assignment_from_execution,
+                )
+
+                complete_assignment_from_execution(
+                    platform_store,
+                    tenant_id=tenant_id,
+                    execution_id=execution_id,
+                    repo_root=repo_root,
+                    env=env if isinstance(env, dict) else None,
+                    tick=True,
+                )
         if sandbox_id:
             platform_store.update_sandbox_instance_status(
                 tenant_id=tenant_id,
