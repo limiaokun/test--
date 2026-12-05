@@ -54,7 +54,7 @@
 | --- | --- |
 | Agent B 复验时 HEAD（B2 钉扎） | `8e3f0a672e5b497ebfa6ae03a4ea05776e7b74b9` |
 | B2/B2.1 归档 | `c8f04a348d24c45ef02fc66238245294a0ac897c` |
-| B4 实现 + 本归档提交 | （本提交 SHA，见 git log） |
+| B4 实现 + 本归档提交 | `9c20626df272ba0bfc50892b50e29f67dbbf9d61` |
 
 归档提交范围：**仅** B4 Assignment 调度产品代码、Agent A/B 测试、B4 research 文档与 QA 证据。  
 **未**纳入：P0 Validation Center 前端/后端、B3 Docker、B5 Workflow、其他无关 research。
