@@ -20,9 +20,16 @@ _WRITE_OP_TYPES = frozenset({"write", "shell", "test", "build", "git", "apply_ag
 
 
 class PermitError(Exception):
-    def __init__(self, code: str, message: str) -> None:
+    def __init__(
+        self,
+        code: str,
+        message: str,
+        *,
+        detail: dict | None = None,
+    ) -> None:
         self.code = code
         self.message = message
+        self.detail = dict(detail or {})
         super().__init__(f"{code}: {message}")
 
 

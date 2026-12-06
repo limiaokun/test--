@@ -183,11 +183,14 @@ def _approved_run(tmp: Path):
 
 
 def test_formal_apply_has_no_gate_disable_parameter() -> None:
+    from issue_fix_bot.platform import integration_manager as im
+
     sig = inspect.signature(apply_integration_patches)
     assert "enforce_b3_artifact_gate" not in sig.parameters
-    src = inspect.getsource(apply_integration_patches)
-    assert "assert_artifacts_deliverable" in src
-    assert "if enforce_b3_artifact_gate" not in src
+    # Gate lives on the write path (locked + _enforce_apply_gates), not a disable flag.
+    assert "_enforce_apply_gates" in inspect.getsource(im._apply_integration_patches_locked)
+    assert "assert_artifacts_deliverable" in inspect.getsource(im._enforce_apply_gates)
+    assert "if enforce_b3_artifact_gate" not in inspect.getsource(im._enforce_apply_gates)
 
 
 def test_formal_apply_rejects_missing_triple(tmp_path: Path) -> None:

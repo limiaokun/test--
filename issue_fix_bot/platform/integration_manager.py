@@ -34,6 +34,7 @@ from issue_fix_bot.patch import (
 )
 from issue_fix_bot.artifact_validate import validate_patch_artifact
 from issue_fix_bot.platform.artifacts import read_artifact_bytes
+from issue_fix_bot.platform.audit import record_audit
 from issue_fix_bot.platform.delivery_policy import assert_patch_apply_allowed
 from issue_fix_bot.platform.execution_policy import ExecutionPolicyDenied
 from issue_fix_bot.platform.store import (
@@ -379,6 +380,99 @@ def is_artifact_applied_patch(patch: IntegrationPatchRow) -> bool:
     return (patch.notes or "") == APPLIED_FROM_ARTIFACT
 
 
+def _audit_apply_denied(
+    store: PlatformStore,
+    *,
+    tenant_id: int,
+    actor_user_id: int | None,
+    integration_run_id: str,
+    rejection_reason: str,
+    patch_id: str | None = None,
+    execution_id: str | None = None,
+    attempt_id: str | None = None,
+    attempt_generation: int | None = None,
+    attempt_status: str | None = None,
+) -> None:
+    """Persist a single Artifact Gate deny audit (DEF-B31A-02)."""
+    detail: dict[str, Any] = {
+        "tenant_id": tenant_id,
+        "actor_user_id": actor_user_id,
+        "integration_run_id": integration_run_id,
+        "rejection_reason": rejection_reason,
+        "error_code": "artifact_gate_rejected",
+    }
+    if patch_id is not None:
+        detail["patch_id"] = patch_id
+    if execution_id is not None:
+        detail["execution_id"] = execution_id
+    if attempt_id is not None:
+        detail["attempt_id"] = attempt_id
+    if attempt_generation is not None:
+        detail["attempt_generation"] = attempt_generation
+    if attempt_status is not None:
+        detail["attempt_status"] = attempt_status
+    record_audit(
+        store,
+        tenant_id=tenant_id,
+        user_id=actor_user_id,
+        action="integration.apply.denied",
+        resource_type="integration",
+        resource_id=integration_run_id,
+        detail=detail,
+    )
+
+
+def _enforce_apply_gates(
+    store: PlatformStore,
+    *,
+    tenant_id: int,
+    run: IntegrationRunRow,
+    actor_user_id: int | None,
+) -> None:
+    """Artifact Gate + B2 Policy before any Workspace write (OBS-B31A-03).
+
+    No disable flag. Direct callers of the locked apply path cannot skip this.
+    Gate rejection writes exactly one integration.apply.denied audit.
+    """
+    from issue_fix_bot.platform.b3.artifact_gate import assert_artifacts_deliverable
+    from issue_fix_bot.platform.b3.permit import PermitError
+
+    patches_pre = store.list_integration_patches(
+        tenant_id=tenant_id, integration_run_id=run.id
+    )
+    try:
+        assert_artifacts_deliverable(store.db, patches_pre)
+    except PermitError as exc:
+        if exc.code == "artifact_gate_rejected":
+            d = getattr(exc, "detail", {}) or {}
+            _audit_apply_denied(
+                store,
+                tenant_id=tenant_id,
+                actor_user_id=actor_user_id,
+                integration_run_id=run.id,
+                rejection_reason=str(d.get("rejection_reason") or exc.message),
+                patch_id=d.get("patch_id"),
+                execution_id=d.get("execution_id"),
+                attempt_id=d.get("attempt_id"),
+                attempt_generation=d.get("attempt_generation"),
+                attempt_status=d.get("attempt_status"),
+            )
+        raise ValueError(exc.code) from exc
+
+    try:
+        assert_patch_apply_allowed(
+            store,
+            tenant_id=tenant_id,
+            plan_id=run.plan_id,
+            repository=run.repository,
+            actor_user_id=actor_user_id,
+            integration_run_id=run.id,
+            audit=True,
+        )
+    except ExecutionPolicyDenied as exc:
+        raise ValueError(exc.verdict.error_code or "policy_denied") from exc
+
+
 def apply_integration_patches(
     store: PlatformStore,
     *,
@@ -393,41 +487,14 @@ def apply_integration_patches(
     B2: path_plan without artifact cannot reach APPLIED on the formal path.
     Set preview=True only for explicit debug; still never marks APPLIED.
 
-    B3.1a: Artifact triple gate always runs on this formal entry before B2
-    Policy authorization (policy / patch validation semantics unchanged).
-    There is no parameter to disable the gate on this path.
+    B3.1a: Artifact Gate + B2 Policy always run on the write path (no disable
+    flag). Locked apply also enforces the same gates (OBS-B31A-03).
     """
     run = store.get_integration_run(tenant_id=tenant_id, run_id=integration_run_id)
     if run is None:
         raise ValueError("integration_not_found")
     if run.status not in {"CREATED", "RUNNING", "FAILED", "SUCCEEDED"}:
         raise ValueError("integration_not_applicable")
-
-    # Unconditional B3 Artifact Gate (DEF-B31A-01): no caller/default bypass.
-    from issue_fix_bot.platform.b3.artifact_gate import assert_artifacts_deliverable
-    from issue_fix_bot.platform.b3.permit import PermitError
-
-    patches_pre = store.list_integration_patches(
-        tenant_id=tenant_id, integration_run_id=run.id
-    )
-    try:
-        assert_artifacts_deliverable(store.db, patches_pre)
-    except PermitError as exc:
-        raise ValueError(exc.code) from exc
-
-    # Independent Apply authorization (not inherited from Agent Execution ALLOW).
-    try:
-        assert_patch_apply_allowed(
-            store,
-            tenant_id=tenant_id,
-            plan_id=run.plan_id,
-            repository=run.repository,
-            actor_user_id=actor_user_id,
-            integration_run_id=run.id,
-            audit=True,
-        )
-    except ExecutionPolicyDenied as exc:
-        raise ValueError(exc.verdict.error_code or "policy_denied") from exc
 
     with _apply_lock_for(run.id):
         # Re-read under lock for concurrent apply / idempotent re-entry.
@@ -452,6 +519,14 @@ def _apply_integration_patches_locked(
     actor_user_id: int | None,
     preview: bool,
 ) -> ApplyResult:
+    # Unconditional gates before prepare_integration_workspace / git apply.
+    _enforce_apply_gates(
+        store,
+        tenant_id=tenant_id,
+        run=run,
+        actor_user_id=actor_user_id,
+    )
+
     patches = store.list_integration_patches(
         tenant_id=tenant_id, integration_run_id=run.id
     )

@@ -112,7 +112,24 @@ def assert_artifacts_deliverable(
             current_delivery_attempt_id=current_delivery_attempt_id,
         )
         if not result.ok:
+            detail = {
+                "rejection_reason": result.error,
+                "patch_id": getattr(patch, "id", None),
+                "execution_id": getattr(patch, "agent_execution_id", None),
+                "attempt_id": getattr(patch, "attempt_id", None),
+                "attempt_generation": getattr(patch, "attempt_generation", None),
+                "attempt_status": result.attempt_status,
+            }
+            if triple is not None:
+                detail["execution_id"] = detail["execution_id"] or triple.execution_id
+                detail["attempt_id"] = detail["attempt_id"] or triple.attempt_id
+                detail["attempt_generation"] = (
+                    detail["attempt_generation"]
+                    if detail["attempt_generation"] is not None
+                    else triple.attempt_generation
+                )
             raise PermitError(
                 "artifact_gate_rejected",
                 f"patch={getattr(patch, 'id', '?')} reason={result.error}",
+                detail=detail,
             )
