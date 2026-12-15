@@ -103,6 +103,7 @@ def _context(
     backend: str = "claude-code",
     backend_command: str | None = None,
     backend_args: list[str] | None = None,
+    backend_model: str | None = None,
 ) -> RunContext:
     base_sha = _init_repo(tmp_path)
     return RunContext(
@@ -121,6 +122,7 @@ def _context(
             agent_backend=backend,
             backend_command=backend_command,
             backend_args=backend_args or [],
+            backend_model=backend_model,
             test_command=None,
             sandbox="local",
             timeout_seconds=120,
@@ -344,4 +346,19 @@ def test_detect_runtimes_reports_not_logged_in(
     assert descriptor.runnable is True
     assert descriptor.authenticated is False
     assert descriptor.auth_hint and "codex login" in descriptor.auth_hint
+    clear_runtime_cache()
+
+
+def test_codex_backend_model_is_forwarded(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    bin_dir = _write_fake_cli(tmp_path, name="codex")
+    context = _context(
+        tmp_path,
+        backend="codex",
+        backend_model="gpt-5.1-codex",
+    )
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}")
+    clear_runtime_cache()
+    invocation = build_cli_command(backend_id="codex", context=context, prompt="fix it")
+    assert "--model" in invocation.argv
+    assert invocation.argv[invocation.argv.index("--model") + 1] == "gpt-5.1-codex"
     clear_runtime_cache()

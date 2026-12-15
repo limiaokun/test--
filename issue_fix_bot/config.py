@@ -28,6 +28,8 @@ class BotConfig(BaseModel):
     backend_command: str | None = None
     backend_args: list[str] = Field(default_factory=list)
     backend_permission_mode: str | None = None
+    # Optional model name passed to the CLI (Codex/Claude Code/Cursor Agent).
+    backend_model: str | None = None
     # Explicit opt-in for CLI credentials the backend needs (e.g. DEEPSEEK_API_KEY).
     backend_env_allowlist: list[str] = Field(default_factory=list)
     test_command: str | None = None

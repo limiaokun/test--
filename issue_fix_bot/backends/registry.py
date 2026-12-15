@@ -30,6 +30,7 @@ class CliSpec:
     auth_args: tuple[str, ...] = ()
     auth_env_keys: tuple[str, ...] = ()
     auth_hint: str | None = None
+    model_flag: str | None = None
     fix_env: tuple[tuple[str, str], ...] = ()
     readonly_env: tuple[tuple[str, str], ...] = ()
 
@@ -64,6 +65,7 @@ CLI_SPECS: tuple[CliSpec, ...] = (
         auth_args=("auth", "status"),
         auth_env_keys=("ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"),
         auth_hint="claude auth login 或 claude setup-token",
+        model_flag="--model",
     ),
     CliSpec(
         id="codex",
@@ -79,6 +81,7 @@ CLI_SPECS: tuple[CliSpec, ...] = (
         auth_args=("login", "status"),
         auth_env_keys=("OPENAI_API_KEY",),
         auth_hint="codex login 或设置 OPENAI_API_KEY",
+        model_flag="--model",
     ),
     CliSpec(
         id="cursor-agent",
@@ -91,6 +94,7 @@ CLI_SPECS: tuple[CliSpec, ...] = (
         auth_args=("status",),
         auth_env_keys=("CURSOR_API_KEY",),
         auth_hint="cursor-agent login 或设置 CURSOR_API_KEY",
+        model_flag="--model",
     ),
     CliSpec(
         id="deepseek-harness",

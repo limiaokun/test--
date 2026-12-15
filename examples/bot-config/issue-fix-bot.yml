@@ -9,6 +9,7 @@ fallback_models:
 # agent_backend: claude-code
 # backend_command: claude
 # backend_args: ["--print", "{prompt}", "--output-format", "text"]
+# backend_model: gpt-5.1-codex  # optional; passed as --model to Codex/Claude/Cursor
 mode_models:
   explain: deepseek/deepseek-flash
   review: deepseek/deepseek-flash

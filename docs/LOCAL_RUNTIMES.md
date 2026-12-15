@@ -77,6 +77,18 @@ Codex 的额外限制：当前 Codex CLI 只接受 Responses API，`wire_api = "
 DeepSeek 的 Chat Completions 端点不能直接作为 Codex provider。要使用 Codex，请使用
 OpenAI/ChatGPT 登录，或接入一个真正兼容 Responses API 的代理。
 
+Codex 默认读取 `CODEX_HOME/config.toml` 的模型。如果那里残留了 Cursor 等其它工具的
+模型名（例如 `gpt-5.6-luna`），Codex 会报 `Unknown model` 并可能长时间重试。可以在
+issue-fix-bot 配置里显式指定 Codex 支持的模型：
+
+```yaml
+agent_backend: codex
+backend_model: gpt-5.1-codex  # 必须是你的 Codex 账号支持的模型
+```
+
+`backend_model` 也会作为 `--model` 传给 Claude Code / Cursor Agent；DeepSeek Harness
+不传该参数。
+
 Claude Code 的 `--bare` 模式不读取订阅 OAuth 登录；本适配器没有使用 `--bare`，所以
 `CLAUDE_CODE_OAUTH_TOKEN` 可用。若你自定义了 `backend_args` 加入 `--bare`，需要改用
 `ANTHROPIC_API_KEY` 或 `apiKeyHelper`。

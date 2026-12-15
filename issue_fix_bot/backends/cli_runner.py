@@ -112,6 +112,10 @@ def build_cli_command(
 
     rendered: list[str] = []
     display_args: list[str] = []
+    model = str(getattr(config, "backend_model", "") or "").strip()
+    if model and spec.model_flag:
+        rendered.extend([spec.model_flag, model])
+        display_args.extend([spec.model_flag, model])
     has_prompt_placeholder = False
     for arg in args:
         actual = arg.replace("{permission_mode}", permission_mode)
