@@ -49,6 +49,34 @@ agent_backend: claude-code
 平台模式下也可以在控制台「设置 → 执行方式」中选择，配置会随任务 payload 下发。
 `agent_backend` 为空或 `api` 时走原有 API 路径，旧配置无需修改。
 
+## 为什么显示 `no-login` / 未登录
+
+`runtime list` 和设置页会调用各 CLI 自己的状态命令；下列情况表示**程序已安装，但没有可用凭证**，
+不是适配器没有实现：
+
+| CLI | 检查命令 | 解决方式 |
+| --- | --- | --- |
+| Claude Code | `claude auth status` | `claude auth login`（浏览器）；或 `claude setup-token` 生成长期 token 后设置 `CLAUDE_CODE_OAUTH_TOKEN`；或设置 `ANTHROPIC_API_KEY` |
+| Codex | `codex login status` | `codex login`；或设置 `OPENAI_API_KEY` |
+| Cursor Agent | `cursor-agent status` | `cursor-agent login`；或设置 `CURSOR_API_KEY` |
+| DeepSeek Harness | 检查 `DEEPSEEK_API_KEY` | 在启动环境设置 `DEEPSEEK_API_KEY`，或在 DSH 的 Models 设置中保存 |
+
+如果凭证通过环境变量提供，还必须把它加入 `backend_env_allowlist`，否则平台的安全环境
+清洗会移除它：
+
+```yaml
+agent_backend: claude-code
+backend_env_allowlist: ["ANTHROPIC_API_KEY"]  # 或 CLAUDE_CODE_OAUTH_TOKEN
+```
+
+Codex 的额外限制：当前 Codex CLI 只接受 Responses API，`wire_api = "chat"` 已被移除；
+DeepSeek 的 Chat Completions 端点不能直接作为 Codex provider。要使用 Codex，请使用
+OpenAI/ChatGPT 登录，或接入一个真正兼容 Responses API 的代理。
+
+Claude Code 的 `--bare` 模式不读取订阅 OAuth 登录；本适配器没有使用 `--bare`，所以
+`CLAUDE_CODE_OAUTH_TOKEN` 可用。若你自定义了 `backend_args` 加入 `--bare`，需要改用
+`ANTHROPIC_API_KEY` 或 `apiKeyHelper`。
+
 ## 执行边界
 
 - `fix` / `ci_fix` 允许改工作区；`explain` / `review` 使用只读权限模式，并在运行后检查

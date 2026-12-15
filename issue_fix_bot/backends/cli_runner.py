@@ -92,6 +92,11 @@ def build_cli_command(
                 f"agent backend {backend_id!r} is detected but not runnable yet: "
                 f"{descriptor.notes or 'adapter not implemented'}"
             )
+        if descriptor.authenticated is False:
+            raise RuntimeError(
+                f"agent backend {backend_id!r} is installed but not logged in: "
+                f"{descriptor.auth_hint or 'complete the CLI login first'}"
+            )
         executable = [descriptor.command or spec.executable]
 
     custom_args = [

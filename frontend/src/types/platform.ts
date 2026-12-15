@@ -614,6 +614,8 @@ export interface RuntimeDescriptor {
   version: string | null
   notes: string | null
   capabilities: string[]
+  authenticated?: boolean | null
+  auth_hint?: string | null
 }
 
 export interface ModelSettingsInput {

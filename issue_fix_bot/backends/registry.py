@@ -27,6 +27,9 @@ class CliSpec:
     notes: str
     runnable: bool = True
     capabilities: tuple[str, ...] = ("repo_read", "patch", "test")
+    auth_args: tuple[str, ...] = ()
+    auth_env_keys: tuple[str, ...] = ()
+    auth_hint: str | None = None
 
 
 # Defaults are intentionally conservative and easy to override per repository
@@ -56,6 +59,9 @@ CLI_SPECS: tuple[CliSpec, ...] = (
             "使用本机 Claude Code 登录态；提示词经 stdin 传入，"
             "fix 允许改文件，explain/review 使用 plan 模式"
         ),
+        auth_args=("auth", "status"),
+        auth_env_keys=("ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"),
+        auth_hint="claude auth login 或 claude setup-token",
     ),
     CliSpec(
         id="codex",
@@ -68,6 +74,9 @@ CLI_SPECS: tuple[CliSpec, ...] = (
             "使用本机 Codex 登录态；提示词经 stdin 传入，"
             "fix 使用 workspace-write，explain/review 使用 read-only"
         ),
+        auth_args=("login", "status"),
+        auth_env_keys=("OPENAI_API_KEY",),
+        auth_hint="codex login 或设置 OPENAI_API_KEY",
     ),
     CliSpec(
         id="cursor-agent",
@@ -77,6 +86,9 @@ CLI_SPECS: tuple[CliSpec, ...] = (
         fix_args=("-p",),
         readonly_args=("-p",),
         notes="使用本机 Cursor Agent 登录态；提示词经 stdin 传入，只读模式依赖改动检查",
+        auth_args=("status",),
+        auth_env_keys=("CURSOR_API_KEY",),
+        auth_hint="cursor-agent login 或设置 CURSOR_API_KEY",
     ),
     CliSpec(
         id="deepseek-harness",
@@ -101,6 +113,8 @@ CLI_SPECS: tuple[CliSpec, ...] = (
         ),
         runnable=True,
         capabilities=("repo_read", "patch", "test"),
+        auth_env_keys=("DEEPSEEK_API_KEY",),
+        auth_hint="设置 DEEPSEEK_API_KEY 或在 DSH 中保存凭证",
     ),
 )
 
@@ -130,6 +144,51 @@ def _version_of(executable: str, args: tuple[str, ...]) -> str | None:
     return line[:120] or None
 
 
+def _auth_status(
+    spec: CliSpec,
+    *,
+    path: str | None,
+    env: Mapping[str, str] | None,
+) -> tuple[bool | None, str | None]:
+    source = env if env is not None else os.environ
+    for key in spec.auth_env_keys:
+        if (source.get(key) or "").strip():
+            return True, f"环境变量 {key}"
+    if not path or not spec.auth_args:
+        return None, spec.auth_hint
+    try:
+        completed = subprocess.run(
+            [path, *spec.auth_args],
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            timeout=6,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None, spec.auth_hint
+    output = (completed.stdout or "").strip()
+    if not output:
+        return None, spec.auth_hint
+    if spec.id == "claude-code":
+        try:
+            import json
+
+            data = json.loads(output)
+        except (ValueError, TypeError):
+            data = None
+        if isinstance(data, dict) and isinstance(data.get("loggedIn"), bool):
+            return bool(data["loggedIn"]), spec.auth_hint
+    lowered = output.lower()
+    if "not logged in" in lowered or "not authenticated" in lowered:
+        return False, spec.auth_hint
+    if "logged in" in lowered or "authenticated" in lowered:
+        return True, spec.auth_hint
+    return None, spec.auth_hint
+
+
 def _api_descriptor() -> RuntimeDescriptor:
     return RuntimeDescriptor(
         id=API_BACKEND_ID,
@@ -143,7 +202,13 @@ def _api_descriptor() -> RuntimeDescriptor:
     )
 
 
-def _cli_descriptor(spec: CliSpec, *, path: str | None, version: str | None) -> RuntimeDescriptor:
+def _cli_descriptor(
+    spec: CliSpec,
+    *,
+    path: str | None,
+    version: str | None,
+    authenticated: bool | None,
+) -> RuntimeDescriptor:
     detected = bool(path)
     if not detected:
         notes = f"未找到可执行文件 {spec.executable}"
@@ -161,6 +226,8 @@ def _cli_descriptor(spec: CliSpec, *, path: str | None, version: str | None) -> 
         version=version,
         notes=notes,
         capabilities=spec.capabilities,
+        authenticated=authenticated,
+        auth_hint=spec.auth_hint,
     )
 
 
@@ -180,7 +247,15 @@ def detect_runtimes(
     for spec in CLI_SPECS:
         path = shutil.which(spec.executable, path=search_path)
         version = _version_of(path, spec.version_args) if path else None
-        descriptors.append(_cli_descriptor(spec, path=path, version=version))
+        authenticated, _hint = _auth_status(spec, path=path, env=env)
+        descriptors.append(
+            _cli_descriptor(
+                spec,
+                path=path,
+                version=version,
+                authenticated=authenticated,
+            )
+        )
     _cache = (now, tuple(descriptors))
     return list(descriptors)
 
@@ -221,7 +296,14 @@ def resolve_backend_id(
 def render_runtime_table(runtimes: list[RuntimeDescriptor]) -> str:
     lines = ["ID                  KIND  STATUS    VERSION / NOTES"]
     for item in runtimes:
-        status = "ready" if item.runnable else ("detected" if item.detected else "missing")
+        if not item.detected:
+            status = "missing"
+        elif not item.runnable:
+            status = "detected"
+        elif item.authenticated is False:
+            status = "no-login"
+        else:
+            status = "ready"
         detail = item.version or item.notes or ""
         lines.append(f"{item.id:<19} {item.kind:<5} {status:<9} {detail}")
     return "\n".join(lines) + "\n"

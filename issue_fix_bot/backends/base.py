@@ -21,6 +21,8 @@ class RuntimeDescriptor:
     version: str | None = None
     notes: str | None = None
     capabilities: tuple[str, ...] = ()
+    authenticated: bool | None = None
+    auth_hint: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -33,6 +35,8 @@ class RuntimeDescriptor:
             "version": self.version,
             "notes": self.notes,
             "capabilities": list(self.capabilities),
+            "authenticated": self.authenticated,
+            "auth_hint": self.auth_hint,
         }
 
 

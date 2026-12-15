@@ -26,6 +26,9 @@ from pathlib import Path
 if "--version" in sys.argv:
     print("2.1.0 (fake)")
     raise SystemExit(0)
+if len(sys.argv) > 1 and sys.argv[1] in {"auth", "login", "status"}:
+    print('{"loggedIn": true, "authMethod": "test"}')
+    raise SystemExit(0)
 
 prompt = sys.stdin.read() if not sys.stdin.isatty() else ""
 if "Fix the demo" in prompt or "explain this" in prompt:
@@ -311,4 +314,29 @@ def test_deepseek_harness_command_uses_headless_and_stdin(
     assert "--profile" in invocation.argv
     assert "headless" in invocation.argv
     assert invocation.stdin_text == "create hello"
+    clear_runtime_cache()
+
+
+def test_detect_runtimes_reports_not_logged_in(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    codex = bin_dir / "codex"
+    codex.write_text(
+        "#!/bin/sh\n"
+        'if [ "$1" = "--version" ]; then echo "0.1.0 (fake)"; exit 0; fi\n'
+        'if [ "$1" = "login" ]; then echo "Not logged in"; exit 1; fi\n'
+        "exit 0\n",
+        encoding="utf-8",
+    )
+    codex.chmod(codex.stat().st_mode | stat.S_IXUSR)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    clear_runtime_cache()
+    runtimes = detect_runtimes(env={"PATH": str(bin_dir)}, use_cache=False)
+    descriptor = next(item for item in runtimes if item.id == "codex")
+    assert descriptor.detected is True
+    assert descriptor.runnable is True
+    assert descriptor.authenticated is False
+    assert descriptor.auth_hint and "codex login" in descriptor.auth_hint
     clear_runtime_cache()

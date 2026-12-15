@@ -30,7 +30,9 @@ function evaluateAiStatus(
   }
   if (!runtimesLoaded) return 'unknown'
   const runtime = runtimes.find((item) => item.id === backend)
-  return runtime?.detected && runtime.runnable ? 'ready' : 'missing'
+  return runtime?.detected && runtime.runnable && runtime.authenticated !== false
+    ? 'ready'
+    : 'missing'
 }
 
 export function SimpleSettingsPage() {

@@ -32,13 +32,16 @@ const BACKEND_LABELS: Record<string, string> = {
 }
 
 function runtimeStatus(runtime: RuntimeDescriptor): string {
-  if (runtime.runnable) return '可用'
-  return runtime.detected ? '仅检测' : '未安装'
+  if (!runtime.detected) return '未安装'
+  if (!runtime.runnable) return '仅检测'
+  if (runtime.authenticated === false) return '未登录'
+  return '可用'
 }
 
 function runtimeDotClass(runtime: RuntimeDescriptor): string {
-  if (runtime.runnable) return 'bg-success'
-  return runtime.detected ? 'bg-warning' : 'bg-text-faint/50'
+  if (!runtime.detected) return 'bg-text-faint/50'
+  if (!runtime.runnable || runtime.authenticated === false) return 'bg-warning'
+  return 'bg-success'
 }
 
 function readOptionalNumber(value: string, label: string): number | null {
@@ -200,6 +203,10 @@ export function ModelSettingsForm({
     runtimeSummary = `未检测到 ${selectedRuntime.label}，请先在本机安装并登录。`
   } else if (!selectedRuntime.runnable) {
     runtimeSummary = `${selectedRuntime.label} 已安装，但当前版本暂不支持运行。`
+  } else if (selectedRuntime.authenticated === false) {
+    runtimeSummary = `${selectedRuntime.label} 已安装但未登录，请先运行 ${
+      selectedRuntime.auth_hint || '该工具的登录命令'
+    }。`
   } else {
     runtimeSummary = `${selectedRuntime.label} 已安装，将使用本机登录态。`
   }
@@ -237,7 +244,7 @@ export function ModelSettingsForm({
             <option
               key={runtime.id}
               value={runtime.id}
-              disabled={!runtime.runnable}
+              disabled={!runtime.runnable || runtime.authenticated === false}
             >
               {runtime.label}
               {runtime.runnable
