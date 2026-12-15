@@ -40,7 +40,6 @@ CLI_SPECS: tuple[CliSpec, ...] = (
         version_args=("--version",),
         fix_args=(
             "--print",
-            "{prompt}",
             "--output-format",
             "text",
             "--permission-mode",
@@ -48,31 +47,36 @@ CLI_SPECS: tuple[CliSpec, ...] = (
         ),
         readonly_args=(
             "--print",
-            "{prompt}",
             "--output-format",
             "text",
             "--permission-mode",
             "plan",
         ),
-        notes="使用本机 Claude Code 登录态；fix 允许改文件，explain/review 使用 plan 模式",
+        notes=(
+            "使用本机 Claude Code 登录态；提示词经 stdin 传入，"
+            "fix 允许改文件，explain/review 使用 plan 模式"
+        ),
     ),
     CliSpec(
         id="codex",
         label="Codex",
         executable="codex",
         version_args=("--version",),
-        fix_args=("exec", "--full-auto", "{prompt}"),
-        readonly_args=("exec", "{prompt}"),
-        notes="使用本机 Codex 登录态；readonly 模式不传 --full-auto",
+        fix_args=("exec", "--sandbox", "workspace-write"),
+        readonly_args=("exec", "--sandbox", "read-only"),
+        notes=(
+            "使用本机 Codex 登录态；提示词经 stdin 传入，"
+            "fix 使用 workspace-write，explain/review 使用 read-only"
+        ),
     ),
     CliSpec(
         id="cursor-agent",
         label="Cursor Agent",
         executable="cursor-agent",
         version_args=("--version",),
-        fix_args=("-p", "{prompt}"),
-        readonly_args=("-p", "{prompt}"),
-        notes="使用本机 Cursor Agent 登录态；只读模式依赖提示词与改动检查",
+        fix_args=("-p",),
+        readonly_args=("-p",),
+        notes="使用本机 Cursor Agent 登录态；提示词经 stdin 传入，只读模式依赖改动检查",
     ),
     CliSpec(
         id="deepseek-harness",
@@ -187,12 +191,17 @@ def get_runtime(
     )
 
 
-def resolve_backend_id(config: object) -> str:
+def resolve_backend_id(
+    config: object,
+    *,
+    env: Mapping[str, str] | None = None,
+) -> str:
     """Resolve backend from BotConfig, then env, then the API default."""
     configured = str(getattr(config, "agent_backend", "") or "").strip().lower()
     if configured:
         return configured
-    from_env = (os.getenv("ISSUE_FIX_BOT_AGENT_BACKEND") or "").strip().lower()
+    source = env if env is not None else os.environ
+    from_env = (source.get("ISSUE_FIX_BOT_AGENT_BACKEND") or "").strip().lower()
     return from_env or API_BACKEND_ID
 
 

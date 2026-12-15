@@ -205,7 +205,9 @@ export function WorkspaceSidebar() {
         </Section>
 
         <Section title="资源">
+          <SideLink to="/inbox" icon="inbox" label="收件箱" count={attention} />
           <SideLink to="/team" icon="bot" label="智能体" />
+          <SideLink to="/usage" icon="chart" label="用量" />
           <SideLink to="/skills" icon="wand" label="技能" />
           <SideLink to="/fleet" icon="activity" label="运行策略" />
           <SideLink to="/advanced" icon="terminal" label="高级工具" />

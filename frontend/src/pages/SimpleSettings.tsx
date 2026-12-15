@@ -11,29 +11,55 @@ import { PageContainer } from '../components/layout/PageContainer'
 import { ModelSettingsForm } from '../components/settings/ModelSettingsForm'
 import { useAuth } from '../lib/auth'
 import { friendlyError } from '../lib/errors'
-import { getModelSettings } from '../lib/platformApi'
+import { fetchRuntimes, getModelSettings } from '../lib/platformApi'
+import type {
+  ModelSettings,
+  RuntimeDescriptor,
+} from '../types/platform'
+
+type AiStatus = 'loading' | 'ready' | 'missing' | 'unknown'
+
+function evaluateAiStatus(
+  settings: ModelSettings,
+  runtimes: RuntimeDescriptor[],
+  runtimesLoaded: boolean,
+): AiStatus {
+  const backend = (settings.agent_backend || 'api').toLowerCase()
+  if (backend === 'api') {
+    return settings.api_key_set && Boolean(settings.model) ? 'ready' : 'missing'
+  }
+  if (!runtimesLoaded) return 'unknown'
+  const runtime = runtimes.find((item) => item.id === backend)
+  return runtime?.detected && runtime.runnable ? 'ready' : 'missing'
+}
 
 export function SimpleSettingsPage() {
   const { me, signOut } = useAuth()
   const navigate = useNavigate()
-  const [aiStatus, setAiStatus] = useState<'loading' | 'ready' | 'missing' | 'unknown'>(
-    'loading',
-  )
+  const [aiStatus, setAiStatus] = useState<AiStatus>('loading')
+  const [aiBackend, setAiBackend] = useState('api')
+  const [runtimes, setRuntimes] = useState<RuntimeDescriptor[]>([])
+  const [runtimesLoaded, setRuntimesLoaded] = useState(false)
   const [signingOut, setSigningOut] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
     let active = true
     void getModelSettings()
-      .then((settings) => {
-        if (active) {
-          const localBackend =
-            settings.agent_backend && settings.agent_backend !== 'api'
-          setAiStatus(
-            localBackend || (settings.api_key_set && settings.model)
-              ? 'ready'
-              : 'missing',
-          )
+      .then(async (settings) => {
+        if (!active) return
+        setAiBackend((settings.agent_backend || 'api').toLowerCase())
+        try {
+          const runtimeList = await fetchRuntimes()
+          if (!active) return
+          setRuntimes(runtimeList)
+          setRuntimesLoaded(true)
+          setAiStatus(evaluateAiStatus(settings, runtimeList, true))
+        } catch {
+          if (!active) return
+          setRuntimes([])
+          setRuntimesLoaded(false)
+          setAiStatus(evaluateAiStatus(settings, [], false))
         }
       })
       .catch(() => {
@@ -95,7 +121,7 @@ export function SimpleSettingsPage() {
                   ) : aiStatus === 'ready' ? (
                     <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700">
                       <Icon name="check-circle" className="h-3.5 w-3.5" />
-                      已就绪
+                      {aiBackend === 'api' ? '已就绪' : '已安装'}
                     </span>
                   ) : aiStatus === 'missing' ? (
                     <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700">
@@ -110,19 +136,16 @@ export function SimpleSettingsPage() {
                   )}
                 </div>
                 <p className="mt-1 text-sm leading-6 text-text-muted">
-                  选择用于处理任务的服务商和模型。密钥只会加密保存在平台中。
+                  选择执行方式和模型。API 密钥只加密保存在平台中；本机工具使用自己的登录态。
                 </p>
               </div>
             </div>
             <div className="mt-6">
               <ModelSettingsForm
                 onSaved={(settings) => {
-                  const localBackend =
-                    settings.agent_backend && settings.agent_backend !== 'api'
+                  setAiBackend((settings.agent_backend || 'api').toLowerCase())
                   setAiStatus(
-                    localBackend || (settings.api_key_set && settings.model)
-                      ? 'ready'
-                      : 'missing',
+                    evaluateAiStatus(settings, runtimes, runtimesLoaded),
                   )
                 }}
               />

@@ -24,6 +24,23 @@ const PROVIDERS = [
   { value: 'openrouter', label: 'OpenRouter' },
 ]
 
+const BACKEND_LABELS: Record<string, string> = {
+  'claude-code': 'Claude Code',
+  codex: 'Codex',
+  'cursor-agent': 'Cursor Agent',
+  'deepseek-harness': 'DeepSeek Harness',
+}
+
+function runtimeStatus(runtime: RuntimeDescriptor): string {
+  if (runtime.runnable) return '可用'
+  return runtime.detected ? '仅检测' : '未安装'
+}
+
+function runtimeDotClass(runtime: RuntimeDescriptor): string {
+  if (runtime.runnable) return 'bg-success'
+  return runtime.detected ? 'bg-warning' : 'bg-text-faint/50'
+}
+
 function readOptionalNumber(value: string, label: string): number | null {
   const trimmed = value.trim()
   if (!trimmed) return null
@@ -44,11 +61,14 @@ export function ModelSettingsForm({
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [ok, setOk] = useState<string | null>(null)
 
   const [provider, setProvider] = useState('deepseek')
   const [agentBackend, setAgentBackend] = useState('api')
   const [runtimes, setRuntimes] = useState<RuntimeDescriptor[]>([])
+  const [runtimesLoading, setRuntimesLoading] = useState(true)
+  const [runtimeError, setRuntimeError] = useState(false)
   const [apiBaseUrl, setApiBaseUrl] = useState('')
   const [apiKey, setApiKey] = useState('')
   const [apiKeySet, setApiKeySet] = useState(false)
@@ -63,15 +83,11 @@ export function ModelSettingsForm({
   useEffect(() => {
     let active = true
     setLoading(true)
-    void Promise.all([
-      getModelSettings(),
-      fetchRuntimes().catch(() => [] as RuntimeDescriptor[]),
-    ])
-      .then(([settings, runtimeList]) => {
+    void getModelSettings()
+      .then((settings) => {
         if (!active) return
         setProvider(settings.provider || 'deepseek')
         setAgentBackend(settings.agent_backend || 'api')
-        setRuntimes(runtimeList)
         setApiBaseUrl(settings.api_base_url || '')
         setApiKeySet(settings.api_key_set)
         setApiKeyMasked(settings.api_key_masked)
@@ -85,13 +101,31 @@ export function ModelSettingsForm({
         setTimeoutSeconds(
           settings.timeout_seconds != null ? String(settings.timeout_seconds) : '',
         )
+        setLoadError(null)
       })
       .catch((err: unknown) => {
-        if (active) setError(friendlyError(err))
+        if (active) setLoadError(friendlyError(err))
       })
       .finally(() => {
         if (active) setLoading(false)
       })
+
+    void fetchRuntimes()
+      .then((runtimeList) => {
+        if (!active) return
+        setRuntimes(runtimeList)
+        setRuntimeError(false)
+      })
+      .catch(() => {
+        if (active) {
+          setRuntimes([])
+          setRuntimeError(true)
+        }
+      })
+      .finally(() => {
+        if (active) setRuntimesLoading(false)
+      })
+
     return () => {
       active = false
     }
@@ -143,6 +177,33 @@ export function ModelSettingsForm({
     )
   }
 
+  if (loadError) {
+    return (
+      <Notice tone="danger" title="无法加载 AI 配置">
+        {loadError}
+      </Notice>
+    )
+  }
+
+  const cliRuntimes = runtimes.filter((runtime) => runtime.kind === 'cli')
+  const isCli = agentBackend !== 'api'
+  const selectedRuntime = cliRuntimes.find((runtime) => runtime.id === agentBackend)
+
+  let runtimeSummary = ''
+  if (runtimesLoading) {
+    runtimeSummary = '正在检查本机工具…'
+  } else if (runtimeError) {
+    runtimeSummary = '暂时无法检查本机工具，请稍后重试。'
+  } else if (!selectedRuntime) {
+    runtimeSummary = '没有找到这个本机工具，请重新检测。'
+  } else if (!selectedRuntime.detected) {
+    runtimeSummary = `未检测到 ${selectedRuntime.label}，请先在本机安装并登录。`
+  } else if (!selectedRuntime.runnable) {
+    runtimeSummary = `${selectedRuntime.label} 已安装，但当前版本暂不支持运行。`
+  } else {
+    runtimeSummary = `${selectedRuntime.label} 已安装，将使用本机登录态。`
+  }
+
   return (
     <form className="space-y-5" onSubmit={(event) => void handleSubmit(event)}>
       {error ? (
@@ -166,117 +227,121 @@ export function ModelSettingsForm({
           value={agentBackend}
           onChange={(event) => setAgentBackend(event.target.value)}
         >
-          <option value="api">API 模型（平台代跑，使用下方 API Key）</option>
-          {runtimes
-            .filter((runtime) => runtime.kind === 'cli')
-            .map((runtime) => (
-              <option
-                key={runtime.id}
-                value={runtime.id}
-                disabled={!runtime.runnable}
-              >
-                {runtime.label}
-                {runtime.detected
-                  ? runtime.runnable
-                    ? ''
-                    : '（已检测，暂不可用）'
+          <option value="api">API 模型（平台代跑）</option>
+          {isCli && !selectedRuntime ? (
+            <option value={agentBackend}>
+              {BACKEND_LABELS[agentBackend] || agentBackend}（状态未知）
+            </option>
+          ) : null}
+          {cliRuntimes.map((runtime) => (
+            <option
+              key={runtime.id}
+              value={runtime.id}
+              disabled={!runtime.runnable}
+            >
+              {runtime.label}
+              {runtime.runnable
+                ? ''
+                : runtime.detected
+                  ? '（暂不可运行）'
                   : '（未安装）'}
-              </option>
-            ))}
+            </option>
+          ))}
         </select>
-        <div className="mt-2 grid gap-x-4 gap-y-1.5 sm:grid-cols-2">
-          {runtimes
-            .filter((runtime) => runtime.kind === 'cli')
-            .map((runtime) => (
-              <div
-                key={runtime.id}
-                className="flex items-center gap-1.5 text-[11px] text-text-muted"
-                title={runtime.notes || undefined}
-              >
-                <span
-                  className={`h-1.5 w-1.5 rounded-full ${
-                    runtime.runnable
-                      ? 'bg-success'
-                      : runtime.detected
-                        ? 'bg-warning'
-                        : 'bg-text-faint/50'
-                  }`}
-                />
-                <span className="truncate">{runtime.label}</span>
-                <span className="ml-auto shrink-0 text-text-faint">
-                  {runtime.version || (runtime.detected ? '已检测' : '未安装')}
-                </span>
+        {isCli ? (
+          <>
+            <div className="mt-2.5 flex items-start gap-2.5 rounded-xl border border-border bg-bg/50 px-3.5 py-3">
+              <span
+                className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${
+                  selectedRuntime ? runtimeDotClass(selectedRuntime) : 'bg-text-faint/50'
+                }`}
+              />
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-text">
+                  {selectedRuntime?.label || BACKEND_LABELS[agentBackend] || '本机工具'}
+                </p>
+                <p className="mt-0.5 text-xs leading-5 text-text-muted">
+                  {runtimeSummary}
+                </p>
               </div>
-            ))}
-        </div>
-        <p className="mt-1.5 text-xs leading-5 text-text-muted">
-          本机 CLI 使用你在该工具里的现有登录态，平台不保存它的凭证；选择 CLI 时
-          API Key 仅作为回退配置保留。运行前请先用 <code>issue-fix-bot runtime list</code>{' '}
-          检查可用性。
-        </p>
+            </div>
+            <p className="mt-2 text-xs leading-5 text-text-muted">
+              本机工具使用自身登录态，平台不需要保存它的 API Key。切回“API
+              模型”即可配置服务商与密钥。
+            </p>
+          </>
+        ) : (
+          <p className="mt-1.5 text-xs leading-5 text-text-muted">
+            由平台代跑任务，使用下方保存的 API Key 和模型。
+          </p>
+        )}
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div>
-          <label htmlFor="model-provider" className={labelClass}>
-            AI 服务商
-          </label>
-          <select
-            id="model-provider"
-            className={inputClass}
-            value={provider}
-            onChange={(event) => setProvider(event.target.value)}
-          >
-            {provider && !PROVIDERS.some((item) => item.value === provider) ? (
-              <option value={provider}>{provider}</option>
-            ) : null}
-            {PROVIDERS.map((item) => (
-              <option key={item.value} value={item.value}>
-                {item.label}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div>
-          <label htmlFor="model-name" className={labelClass}>
-            主模型
-          </label>
-          <input
-            id="model-name"
-            className={inputClass}
-            value={model}
-            onChange={(event) => setModel(event.target.value)}
-            placeholder="deepseek/deepseek-chat"
-            autoComplete="off"
-          />
-        </div>
-      </div>
+      {!isCli ? (
+        <>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label htmlFor="model-provider" className={labelClass}>
+                AI 服务商
+              </label>
+              <select
+                id="model-provider"
+                className={inputClass}
+                value={provider}
+                onChange={(event) => setProvider(event.target.value)}
+              >
+                {provider && !PROVIDERS.some((item) => item.value === provider) ? (
+                  <option value={provider}>{provider}</option>
+                ) : null}
+                {PROVIDERS.map((item) => (
+                  <option key={item.value} value={item.value}>
+                    {item.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="model-name" className={labelClass}>
+                主模型
+              </label>
+              <input
+                id="model-name"
+                className={inputClass}
+                value={model}
+                onChange={(event) => setModel(event.target.value)}
+                placeholder="deepseek/deepseek-chat"
+                autoComplete="off"
+              />
+            </div>
+          </div>
 
-      <div>
-        <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
-          <label htmlFor="model-api-key" className="text-sm font-medium text-text">
-            API Key
-          </label>
-          <span className="text-xs text-text-muted">
-            {apiKeySet
-              ? `已配置${apiKeyMasked ? `（${apiKeyMasked}）` : ''}，留空不修改`
-              : '尚未配置'}
-          </span>
-        </div>
-        <input
-          id="model-api-key"
-          className={inputClass}
-          type="password"
-          autoComplete="new-password"
-          value={apiKey}
-          onChange={(event) => setApiKey(event.target.value)}
-          placeholder={apiKeySet ? '留空保持现有密钥' : '填写服务商提供的 API Key'}
-        />
-        <p className="mt-1.5 flex items-start gap-1.5 text-xs leading-5 text-text-muted">
-          <Icon name="shield" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          密钥会加密保存，不会显示在任务详情或日志中。
-        </p>
-      </div>
+          <div>
+            <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+              <label htmlFor="model-api-key" className="text-sm font-medium text-text">
+                API Key
+              </label>
+              <span className="text-xs text-text-muted">
+                {apiKeySet
+                  ? `已配置${apiKeyMasked ? `（${apiKeyMasked}）` : ''}，留空不修改`
+                  : '尚未配置'}
+              </span>
+            </div>
+            <input
+              id="model-api-key"
+              className={inputClass}
+              type="password"
+              autoComplete="new-password"
+              value={apiKey}
+              onChange={(event) => setApiKey(event.target.value)}
+              placeholder={apiKeySet ? '留空保持现有密钥' : '填写服务商提供的 API Key'}
+            />
+            <p className="mt-1.5 flex items-start gap-1.5 text-xs leading-5 text-text-muted">
+              <Icon name="shield" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              密钥会加密保存，不会显示在任务详情或日志中。
+            </p>
+          </div>
+        </>
+      ) : null}
 
       <details className="rounded-xl border border-border bg-bg/50">
         <summary className="flex cursor-pointer items-center justify-between gap-3 px-4 py-3 text-sm font-medium text-text">
@@ -288,6 +353,53 @@ export function ModelSettingsForm({
           <Icon name="chevron-down" className="h-4 w-4 text-text-muted" />
         </summary>
         <div className="space-y-4 border-t border-border px-4 py-4">
+          {isCli ? (
+            <div>
+              <h3 className="text-sm font-medium text-text">本机工具检测</h3>
+              {runtimesLoading ? (
+                <p className="mt-2 text-xs text-text-muted">正在检查本机工具…</p>
+              ) : runtimeError ? (
+                <p className="mt-2 text-xs text-danger">
+                  暂时无法检查本机工具，请确认服务正在运行后刷新页面。
+                </p>
+              ) : (
+                <div className="mt-2 space-y-2">
+                  {cliRuntimes.map((runtime) => (
+                    <div
+                      key={runtime.id}
+                      className="flex items-start gap-2.5 rounded-lg border border-border bg-surface px-3 py-2"
+                    >
+                      <span
+                        className={`mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${runtimeDotClass(runtime)}`}
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                          <span className="text-xs font-medium text-text">
+                            {runtime.label}
+                          </span>
+                          <span className="text-[11px] text-text-faint">
+                            {runtime.version || (runtime.detected ? '已安装' : '未安装')}
+                          </span>
+                        </div>
+                        {runtime.notes ? (
+                          <p className="mt-0.5 text-[11px] leading-4 text-text-muted">
+                            {runtime.notes}
+                          </p>
+                        ) : null}
+                      </div>
+                      <span className="shrink-0 text-[11px] text-text-faint">
+                        {runtimeStatus(runtime)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <p className="mt-2 text-xs leading-5 text-text-muted">
+                “可用”只表示本机已安装；是否已登录、模型是否可用，请以对应工具自身为准。
+              </p>
+            </div>
+          ) : null}
+
           <div>
             <label htmlFor="model-base-url" className={labelClass}>
               自定义服务地址

@@ -8,7 +8,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from issue_fix_bot.backends.base import CliRunResult
+from issue_fix_bot.backends.base import CliInvocation, CliRunResult
 from issue_fix_bot.backends.registry import (
     API_BACKEND_ID,
     SPEC_BY_ID,
@@ -28,10 +28,31 @@ def _split_command(command: str) -> list[str]:
     value = command.strip()
     if not value:
         return []
-    candidate = Path(value)
+    candidate = Path(value.strip('"').strip("'"))
     if candidate.is_file():
         return [str(candidate)]
-    return shlex.split(value, posix=os.name != "nt")
+    tokens = shlex.split(value, posix=os.name != "nt")
+    # Windows shlex keeps surrounding quotes; paths with spaces are still usable.
+    return [
+        token[1:-1]
+        if len(token) >= 2 and token[0] == token[-1] and token[0] in {'"', "'"}
+        else token
+        for token in tokens
+    ]
+
+
+def _resolve_executable(parts: list[str]) -> tuple[list[str], str | None]:
+    if not parts:
+        return [], None
+    first = parts[0]
+    executable = first if Path(first).is_file() else shutil.which(first)
+    if not executable:
+        return parts, None
+    return [executable, *parts[1:]], executable
+
+
+def _is_windows_batch(executable: str) -> bool:
+    return os.name == "nt" and Path(executable).suffix.lower() in {".cmd", ".bat"}
 
 
 def build_cli_command(
@@ -39,31 +60,40 @@ def build_cli_command(
     backend_id: str,
     context: RunContext,
     prompt: str,
-) -> tuple[list[str], list[str]]:
-    """Build argv and a prompt-redacted display form."""
+) -> CliInvocation:
+    """Build an invocation that never puts untrusted prompts into batch argv."""
     if backend_id == API_BACKEND_ID:
         raise ValueError("api backend is handled by the mini-swe runner")
     spec = SPEC_BY_ID.get(backend_id)
     if spec is None:
         raise ValueError(f"unknown agent backend: {backend_id}")
-    descriptor = get_runtime(backend_id)
-    if not descriptor.detected:
-        raise RuntimeError(
-            f"agent backend {backend_id!r} is not installed on this host"
-        )
-    if not descriptor.runnable:
-        raise RuntimeError(
-            f"agent backend {backend_id!r} is detected but not runnable yet: "
-            f"{descriptor.notes or 'adapter not implemented'}"
-        )
 
     config = context.config
     command_override = str(getattr(config, "backend_command", "") or "").strip()
-    executable = (
-        _split_command(command_override)
-        if command_override
-        else [descriptor.command or spec.executable]
-    )
+    if command_override:
+        if not spec.runnable:
+            raise RuntimeError(
+                f"agent backend {backend_id!r} is not runnable yet: "
+                f"{spec.notes or 'adapter not implemented'}"
+            )
+        executable, resolved = _resolve_executable(_split_command(command_override))
+        if not resolved:
+            raise RuntimeError(
+                f"agent backend {backend_id!r} command not found: {command_override}"
+            )
+    else:
+        descriptor = get_runtime(backend_id)
+        if not descriptor.detected:
+            raise RuntimeError(
+                f"agent backend {backend_id!r} is not installed on this host"
+            )
+        if not descriptor.runnable:
+            raise RuntimeError(
+                f"agent backend {backend_id!r} is detected but not runnable yet: "
+                f"{descriptor.notes or 'adapter not implemented'}"
+            )
+        executable = [descriptor.command or spec.executable]
+
     custom_args = [
         str(item) for item in (getattr(config, "backend_args", None) or [])
     ]
@@ -76,27 +106,31 @@ def build_cli_command(
         permission_mode = "acceptEdits" if _mode_key(context.mode) == "fix" else "plan"
 
     rendered: list[str] = []
+    display_args: list[str] = []
     has_prompt_placeholder = False
     for arg in args:
-        if "{prompt}" in arg:
+        actual = arg.replace("{permission_mode}", permission_mode)
+        shown = arg.replace("{permission_mode}", permission_mode)
+        if "{prompt}" in actual:
             has_prompt_placeholder = True
-            rendered.append(arg.replace("{prompt}", prompt))
-        elif "{permission_mode}" in arg:
-            rendered.append(arg.replace("{permission_mode}", permission_mode))
-        else:
-            rendered.append(arg)
-    if not has_prompt_placeholder:
-        rendered.append(prompt)
+            actual = actual.replace("{prompt}", prompt)
+            shown = shown.replace("{prompt}", "<prompt>")
+        rendered.append(actual)
+        display_args.append(shown)
+
+    if has_prompt_placeholder and _is_windows_batch(executable[0]):
+        raise RuntimeError(
+            f"agent backend {backend_id!r} uses a Windows batch launcher; "
+            "remove {prompt} from backend_args so the prompt is sent via stdin, "
+            "or configure a native .exe as backend_command"
+        )
 
     argv = [*executable, *rendered]
-    display = [
-        *executable,
-        *[
-            "<prompt>" if prompt and prompt in item else item
-            for item in rendered
-        ],
-    ]
-    return argv, display
+    display = [*executable, *display_args]
+    stdin_text = None if has_prompt_placeholder else prompt
+    if stdin_text is not None:
+        display.append("<stdin>")
+    return CliInvocation(argv=argv, display=display, stdin_text=stdin_text)
 
 
 def run_cli_backend(
@@ -106,9 +140,10 @@ def run_cli_backend(
     repo_dir: Path,
     prompt: str,
 ) -> CliRunResult:
-    argv, display = build_cli_command(
+    invocation = build_cli_command(
         backend_id=backend_id, context=context, prompt=prompt
     )
+    argv = invocation.argv
     executable = argv[0] if argv else backend_id
     if not (Path(executable).is_file() or shutil.which(executable)):
         raise RuntimeError(f"agent backend executable not found: {executable}")
@@ -122,6 +157,7 @@ def run_cli_backend(
             errors="replace",
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
+            input=invocation.stdin_text,
             timeout=context.config.timeout_seconds,
             check=False,
         )
@@ -134,7 +170,7 @@ def run_cli_backend(
             exit_code=-1,
             output=sanitize_text(str(output))[-_MAX_OUTPUT_CHARS:],
             timed_out=True,
-            command_display=display,
+            command_display=invocation.display,
         )
     output = sanitize_text(completed.stdout or "")[-_MAX_OUTPUT_CHARS:]
     return CliRunResult(
@@ -142,5 +178,5 @@ def run_cli_backend(
         exit_code=int(completed.returncode),
         output=output,
         timed_out=False,
-        command_display=display,
+        command_display=invocation.display,
     )

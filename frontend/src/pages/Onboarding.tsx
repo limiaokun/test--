@@ -510,7 +510,7 @@ export function OnboardingPage() {
             <div>
               <h2 className="text-lg font-semibold text-text">配置 AI</h2>
               <p className="mt-2 mb-5 max-w-2xl text-sm leading-6 text-text-muted">
-                选择你使用的 AI 服务并填写密钥。保存后即可提交第一个任务，之后也可以随时在设置中修改。
+                选择执行方式。使用 API 模型时填写服务商密钥；使用本机工具时无需填写。保存后即可提交第一个任务，之后也可以随时在设置中修改。
               </p>
               <ModelSettingsForm
                 submitLabel="保存并开始使用"

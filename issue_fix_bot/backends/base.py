@@ -37,6 +37,15 @@ class RuntimeDescriptor:
 
 
 @dataclass(frozen=True)
+class CliInvocation:
+    """A fully resolved local CLI invocation with the prompt kept off argv."""
+
+    argv: list[str]
+    display: list[str]
+    stdin_text: str | None
+
+
+@dataclass(frozen=True)
 class CliRunResult:
     """Raw result from one local CLI backend invocation."""
 

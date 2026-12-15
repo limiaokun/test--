@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from issue_fix_bot.backends import API_BACKEND_ID, resolve_backend_id
 from issue_fix_bot.fleet import load_effective_bot_config
 from issue_fix_bot.model_routing import resolve_model_candidates
 from issue_fix_bot.models import AgentResult, CostInfo, RunContext, TestResult
@@ -42,22 +43,31 @@ def is_local_sandbox_job(payload: dict[str, Any] | None) -> bool:
     return source == "platform_runtime_adapter" or bool(payload.get("sandbox_id"))
 
 
-def _should_collect_only(payload: dict[str, Any], env: dict[str, str] | None) -> bool:
+def _should_collect_only(
+    payload: dict[str, Any],
+    env: dict[str, str] | None,
+    *,
+    backend_id: str = API_BACKEND_ID,
+) -> bool:
     if payload.get("collect_only") is True:
         return True
     source = env if env is not None else os.environ
     flag = (source.get("ISSUE_FIX_BOT_SANDBOX_COLLECT_ONLY") or "").strip().lower()
     if flag in {"1", "true", "yes", "on"}:
         return True
+    # Local CLI backends use their own login state and do not need provider keys.
+    if (backend_id or API_BACKEND_ID).strip().lower() != API_BACKEND_ID:
+        return False
     # Without model credentials, still prove workspace isolation + artifact collection.
-    if not (
-        source.get("OPENAI_API_KEY")
-        or source.get("DEEPSEEK_API_KEY")
-        or source.get("ANTHROPIC_API_KEY")
-        or source.get("LITELLM_API_KEY")
-    ):
-        return True
-    return False
+    return not any(
+        source.get(key)
+        for key in (
+            "OPENAI_API_KEY",
+            "DEEPSEEK_API_KEY",
+            "ANTHROPIC_API_KEY",
+            "LITELLM_API_KEY",
+        )
+    )
 
 
 def build_platform_run_context(
@@ -331,7 +341,8 @@ def run_local_sandbox_job(
         # Expose task id for artifact indexing helpers.
         os.environ["ISSUE_FIX_BOT_TASK_ID"] = job.id
 
-        if _should_collect_only(payload, env):
+        backend_id = resolve_backend_id(context.config, env=env)
+        if _should_collect_only(payload, env, backend_id=backend_id):
             result = _write_collect_only_artifacts(
                 context=context,
                 workspace=workspace,

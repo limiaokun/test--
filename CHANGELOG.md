@@ -22,6 +22,13 @@
 - 控制台中性色、字体、圆角与间距对齐 Multica 的工作区视觉规范  
 - 平台数据在布局层统一聚合（WorkspaceProvider），侧栏与页面共享任务/仓库/成本状态
 
+### Fixed
+
+- 本机 CLI 提示词改走 stdin，修复 Windows `.cmd` 参数注入风险与命令行长度限制
+- `backend_command` 可覆盖 PATH 检测；Codex 默认参数适配当前 `--sandbox` 版本
+- 选择 CLI 后端时不再因缺少 API Key 被降级为 collect-only
+- 设置页默认只展示执行方式与当前状态，CLI 检测明细收进高级参数
+
 ## [0.1.0] - 2026-12-05
 
 ### Added

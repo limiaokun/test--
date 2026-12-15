@@ -6,11 +6,10 @@ import { Avatar } from './Avatar'
 import { useWorkspace } from './WorkspaceContext'
 
 const ITEMS: Array<{ to: string; label: string; icon: IconName; exact?: boolean }> = [
-  { to: '/', label: '工作台', icon: 'home', exact: true },
-  { to: '/inbox', label: '收件箱', icon: 'inbox' },
+  { to: '/', label: '首页', icon: 'home', exact: true },
   { to: '/tasks', label: '任务', icon: 'tasks' },
-  { to: '/team', label: '智能体', icon: 'bot' },
-  { to: '/usage', label: '用量', icon: 'chart' },
+  { to: '/repositories', label: '仓库', icon: 'repo' },
+  { to: '/settings', label: '设置', icon: 'settings', exact: true },
 ]
 
 function railClass(active: boolean): string {
@@ -48,7 +47,7 @@ export function AppRail() {
           >
             <Icon name={item.icon} className="h-[18px] w-[18px]" />
             <span className="rail-label">{item.label}</span>
-            {item.to === '/inbox' && attention > 0 ? (
+            {item.to === '/tasks' && attention > 0 ? (
               <span className="absolute right-1.5 top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[9px] font-semibold leading-none text-white ring-2 ring-app-shell">
                 {attention > 99 ? '99+' : attention}
               </span>
@@ -64,13 +63,6 @@ export function AppRail() {
           className="flex size-9 items-center justify-center rounded-lg text-text-muted transition hover:bg-surface-hover hover:text-text"
         >
           <Icon name="terminal" className="h-[18px] w-[18px]" />
-        </Link>
-        <Link
-          to="/settings"
-          title="设置"
-          className="flex size-9 items-center justify-center rounded-lg text-text-muted transition hover:bg-surface-hover hover:text-text"
-        >
-          <Icon name="settings" className="h-[18px] w-[18px]" />
         </Link>
         <Link to="/settings" title={displayName} className="mt-1">
           <Avatar name={displayName} size="md" />

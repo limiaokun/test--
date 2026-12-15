@@ -189,7 +189,7 @@ export function HomePage() {
     <div className="flex min-h-0 flex-1 flex-col">
       <PageHeader
         segments={[{ label: '工作区' }]}
-        leaf="工作台"
+        leaf="首页"
         actions={
           <>
             <HeaderButton title="刷新数据" onClick={() => void refresh(true)}>

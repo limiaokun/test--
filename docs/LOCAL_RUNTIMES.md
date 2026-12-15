@@ -12,7 +12,7 @@ Issue Fix Bot 现在支持两种执行方式：
 | ID | 命令 | 状态 |
 | --- | --- | --- |
 | `claude-code` | `claude` | 可用（非交互 `--print`） |
-| `codex` | `codex` | 可用（`codex exec`） |
+| `codex` | `codex` | 可用（`codex exec --sandbox`） |
 | `cursor-agent` | `cursor-agent` | 可用（headless `-p`） |
 | `deepseek-harness` | `dsh` | 仅探测，stdio/ACP 适配待实现 |
 | `api` | — | 默认，API Key 模式 |
@@ -32,12 +32,19 @@ uv run issue-fix-bot runtime list --json
 ```yaml
 agent_backend: claude-code
 # 可选：覆盖可执行文件（默认从 PATH 查找）
-# backend_command: claude
-# 可选：完全覆盖该后端的参数；{prompt} 会被替换为任务提示词
-# backend_args: ["--print", "{prompt}", "--output-format", "text"]
+# backend_command: C:\Tools\claude.exe
+# 可选：完全覆盖该后端的参数
+# backend_args: ["--print", "--output-format", "text"]
 # 可选：覆盖权限模式占位符
 # backend_permission_mode: acceptEdits
 ```
+
+提示词默认通过 stdin 传给 CLI，不进入命令行参数。这样既能避免 Issue/PR
+文本触发 Windows `.cmd` / `.bat` 的参数注入，也能避开命令行长度限制。若显式在
+`backend_args` 中使用 `{prompt}`，该提示词会进入 argv；此时 Windows 批次启动器会被拒绝，
+请去掉占位符改用 stdin，或把 `backend_command` 指向原生 `.exe`。
+
+配置了 `backend_command` 时优先使用该命令，即使对应 CLI 不在 `PATH` 中也可以运行。
 
 平台模式下也可以在控制台「设置 → 执行方式」中选择，配置会随任务 payload 下发。
 `agent_backend` 为空或 `api` 时走原有 API 路径，旧配置无需修改。
@@ -49,6 +56,8 @@ agent_backend: claude-code
 - CLI 输出写入 `agent-log.json`；补丁仍走 `generate_patch`、路径策略和 artifact 校验，
   测试命令、Draft PR 流程与 API 模式一致。
 - 提示词会明确要求不创建 commit、不 push、不访问仓库外路径。
+- 设置页的“已安装/可用”只表示本机探测到可执行文件；CLI 是否已登录、模型是否
+  可用仍由该工具自身的配置决定。
 - 启动 CLI 时使用 `sanitized_env()`，名称含 `KEY` / `TOKEN` / `SECRET` 的环境变量不会
   传入；CLI 使用自己 `~/.claude`、`~/.codex` 等目录中的登录态。
 - **当前 CLI 模式没有 Docker 隔离**，只在可信的自托管机器上使用。Issue/PR 文本仍按不可信

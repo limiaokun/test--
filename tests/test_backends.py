@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import stat
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -18,20 +19,41 @@ from issue_fix_bot.backends import (
 from issue_fix_bot.config import BotConfig
 from issue_fix_bot.models import RunContext
 
+_FAKE_CLI = """\
+import sys
+from pathlib import Path
+
+if "--version" in sys.argv:
+    print("2.1.0 (fake)")
+    raise SystemExit(0)
+
+prompt = sys.stdin.read() if not sys.stdin.isatty() else ""
+if "Fix the demo" in prompt or "explain this" in prompt:
+    print("prompt received via stdin")
+else:
+    print("prompt missing from stdin")
+print("implemented the requested change")
+Path("hello.txt").write_text("hello from cli\\n", encoding="utf-8")
+raise SystemExit(0)
+"""
+
 
 def _write_fake_cli(tmp_path: Path, name: str = "claude") -> Path:
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    script = bin_dir / name
-    script.write_text(
-        "#!/bin/sh\n"
-        'if [ "$1" = "--version" ]; then echo "2.1.0 (fake)"; exit 0; fi\n'
-        'echo "implemented the requested change"\n'
-        'echo "hello from cli" > hello.txt\n'
-        "exit 0\n",
-        encoding="utf-8",
-    )
-    script.chmod(script.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+    if os.name == "nt":
+        wrapper = bin_dir / f"{name}.py"
+        wrapper.write_text(_FAKE_CLI, encoding="utf-8")
+        launcher = bin_dir / f"{name}.cmd"
+        launcher.write_text(
+            "@echo off\r\n"
+            f'"{sys.executable}" "%~dp0{name}.py" %*\r\n',
+            encoding="utf-8",
+        )
+    else:
+        script = bin_dir / name
+        script.write_text(f"#!{sys.executable}\n{_FAKE_CLI}", encoding="utf-8")
+        script.chmod(script.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
     return bin_dir
 
 
@@ -72,6 +94,8 @@ def _context(
     *,
     mode: str = "fix",
     backend: str = "claude-code",
+    backend_command: str | None = None,
+    backend_args: list[str] | None = None,
 ) -> RunContext:
     base_sha = _init_repo(tmp_path)
     return RunContext(
@@ -88,6 +112,8 @@ def _context(
         mode=mode,  # type: ignore[arg-type]
         config=BotConfig(
             agent_backend=backend,
+            backend_command=backend_command,
+            backend_args=backend_args or [],
             test_command=None,
             sandbox="local",
             timeout_seconds=120,
@@ -127,13 +153,75 @@ def test_cli_command_uses_readonly_permission_mode(
     monkeypatch.delenv("ISSUE_FIX_BOT_AGENT_BACKEND", raising=False)
     clear_runtime_cache()
     context = _context(tmp_path, mode="explain")
-    argv, display = build_cli_command(
+    invocation = build_cli_command(
         backend_id="claude-code", context=context, prompt="explain this"
     )
+    argv = invocation.argv
     assert "--permission-mode" in argv
     assert argv[argv.index("--permission-mode") + 1] == "plan"
-    assert "explain this" in argv
-    assert "<prompt>" in display
+    assert "explain this" not in argv
+    assert invocation.stdin_text == "explain this"
+    assert "<stdin>" in invocation.display
+    clear_runtime_cache()
+
+
+def test_cli_command_keeps_prompt_out_of_argv(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bin_dir = _write_fake_cli(tmp_path)
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}")
+    monkeypatch.delenv("ISSUE_FIX_BOT_AGENT_BACKEND", raising=False)
+    clear_runtime_cache()
+    context = _context(tmp_path)
+    prompt = "Fix the demo & echo INJECTED"
+
+    invocation = build_cli_command(
+        backend_id="claude-code", context=context, prompt=prompt
+    )
+
+    assert all(prompt not in arg for arg in invocation.argv)
+    assert invocation.stdin_text == prompt
+    assert invocation.display[-1] == "<stdin>"
+    clear_runtime_cache()
+
+
+def test_cli_command_uses_custom_command_without_path_detection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bin_dir = _write_fake_cli(tmp_path)
+    launcher = bin_dir / ("claude.cmd" if os.name == "nt" else "claude")
+    context = _context(tmp_path, backend_command=str(launcher))
+    monkeypatch.setenv("PATH", str(tmp_path / "empty-path"))
+    clear_runtime_cache()
+
+    invocation = build_cli_command(
+        backend_id="claude-code", context=context, prompt="explain this"
+    )
+
+    assert Path(invocation.argv[0]).resolve() == launcher.resolve()
+    assert invocation.stdin_text == "explain this"
+    clear_runtime_cache()
+
+
+def test_cli_command_rejects_prompt_argv_for_windows_batch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if os.name != "nt":
+        pytest.skip("Windows batch launchers only exist on Windows")
+    bin_dir = _write_fake_cli(tmp_path)
+    launcher = bin_dir / "claude.cmd"
+    context = _context(
+        tmp_path,
+        backend_command=str(launcher),
+        backend_args=["--print", "{prompt}"],
+    )
+    monkeypatch.setenv("PATH", str(bin_dir))
+    clear_runtime_cache()
+
+    with pytest.raises(RuntimeError, match="stdin"):
+        build_cli_command(
+            backend_id="claude-code", context=context, prompt="Fix the demo"
+        )
     clear_runtime_cache()
 
 
@@ -155,6 +243,7 @@ def test_run_agent_uses_cli_backend_and_collects_patch(
     assert (output_dir / "changes.patch").is_file()
     assert (output_dir / "agent-result.json").is_file()
     assert "implemented the requested change" in result.submission
+    assert "prompt received via stdin" in result.submission
     clear_runtime_cache()
 
 
@@ -174,3 +263,25 @@ def test_run_agent_readonly_cli_rejects_worktree_changes(
     assert result.backend == "claude-code"
     assert result.error and "modified the working tree" in result.error
     clear_runtime_cache()
+
+
+def test_cli_backend_skips_collect_only_without_api_keys() -> None:
+    from issue_fix_bot.platform.execution_runner import _should_collect_only
+
+    assert (
+        _should_collect_only(
+            {"agent_backend": "claude-code"},
+            {},
+            backend_id="claude-code",
+        )
+        is False
+    )
+    assert (
+        _should_collect_only(
+            {"collect_only": True},
+            {},
+            backend_id="claude-code",
+        )
+        is True
+    )
+    assert _should_collect_only({}, {}, backend_id="api") is True
