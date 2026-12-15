@@ -27,7 +27,13 @@ export function SimpleSettingsPage() {
     void getModelSettings()
       .then((settings) => {
         if (active) {
-          setAiStatus(settings.api_key_set && settings.model ? 'ready' : 'missing')
+          const localBackend =
+            settings.agent_backend && settings.agent_backend !== 'api'
+          setAiStatus(
+            localBackend || (settings.api_key_set && settings.model)
+              ? 'ready'
+              : 'missing',
+          )
         }
       })
       .catch(() => {
@@ -110,11 +116,15 @@ export function SimpleSettingsPage() {
             </div>
             <div className="mt-6">
               <ModelSettingsForm
-                onSaved={(settings) =>
+                onSaved={(settings) => {
+                  const localBackend =
+                    settings.agent_backend && settings.agent_backend !== 'api'
                   setAiStatus(
-                    settings.api_key_set && settings.model ? 'ready' : 'missing',
+                    localBackend || (settings.api_key_set && settings.model)
+                      ? 'ready'
+                      : 'missing',
                   )
-                }
+                }}
               />
             </div>
           </section>

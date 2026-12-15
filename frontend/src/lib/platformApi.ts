@@ -44,6 +44,7 @@ import type {
   ValidationOverview,
   ValidationRun,
   ValidationSuite,
+  RuntimeDescriptor,
 } from '../types/platform'
 import { apiUrl } from './config'
 
@@ -1156,6 +1157,13 @@ export async function fetchTrace(correlationId: string): Promise<{
     logs: data.logs || [],
     count: data.count || 0,
   }
+}
+
+export async function fetchRuntimes(): Promise<RuntimeDescriptor[]> {
+  const res = await fetch(apiUrl('/api/runtimes'), { credentials: 'same-origin' })
+  const data = await readJson<{ runtimes?: RuntimeDescriptor[] }>(res)
+  if (!res.ok) throw new Error(`HTTP ${res.status}`)
+  return data.runtimes || []
 }
 
 export async function getModelSettings(): Promise<ModelSettings> {

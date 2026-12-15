@@ -13,6 +13,9 @@
 - 设计说明：`docs/design-plans/multica-style-console.md`
 - 控制台后端聚合接口 `GET /api/console/bootstrap`（overview/tasks/repositories/model settings）
 - 执行记录接口支持 `limit` 与 `template_id`；仓库接口返回任务数、进行中数与最近任务时间
+- 本机 CLI Agent 后端：探测并调用 `claude-code` / `codex` / `cursor-agent`，`deepseek-harness` 先做检测
+- `issue-fix-bot runtime list`、设置页「执行方式」选择、任务详情展示执行后端
+- 文档：`docs/LOCAL_RUNTIMES.md`（配置、权限边界与已知限制）
 
 ### Changed
 

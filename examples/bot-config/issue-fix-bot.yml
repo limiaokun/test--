@@ -4,6 +4,11 @@
 model: deepseek/deepseek-flash
 fallback_models:
   - deepseek/deepseek-chat
+# Execution backend: api (default) | claude-code | codex | cursor-agent
+# Run `issue-fix-bot runtime list` to see what is installed.
+# agent_backend: claude-code
+# backend_command: claude
+# backend_args: ["--print", "{prompt}", "--output-format", "text"]
 mode_models:
   explain: deepseek/deepseek-flash
   review: deepseek/deepseek-flash

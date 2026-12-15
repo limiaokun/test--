@@ -45,6 +45,7 @@ curl -fsS http://127.0.0.1:8788/health
 | [deploy/LOGGING.md](deploy/LOGGING.md) | `/health` `/ready` 与日志 |
 | [docs/GITHUB_APP_SETUP.md](docs/GITHUB_APP_SETUP.md) | OAuth + GitHub App |
 | [docs/PROVIDER_SETUP.md](docs/PROVIDER_SETUP.md) | 模型 Provider |
+| [docs/LOCAL_RUNTIMES.md](docs/LOCAL_RUNTIMES.md) | 本机 Claude Code / Codex / Cursor CLI 后端 |
 | [docs/SKILLS_GUIDE.md](docs/SKILLS_GUIDE.md) | Skills 开发与授权 |
 | [docs/WORKFLOW_GUIDE.md](docs/WORKFLOW_GUIDE.md) | Workflow 使用 |
 | [examples/README.md](examples/README.md) | Demo 与示例配置 |

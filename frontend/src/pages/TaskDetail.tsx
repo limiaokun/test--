@@ -28,6 +28,19 @@ import { Spinner } from '../components/common/ui'
 import { HeaderButton, PageHeader } from '../components/shell/PageHeader'
 import { TaskStatusPill } from '../components/tasks/TaskStatusPill'
 
+const BACKEND_LABELS: Record<string, string> = {
+  api: 'API 模型',
+  'claude-code': 'Claude Code',
+  codex: 'Codex',
+  'cursor-agent': 'Cursor Agent',
+  'deepseek-harness': 'DeepSeek Harness',
+}
+
+function backendLabel(value?: string | null): string {
+  const key = (value || 'api').toLowerCase()
+  return BACKEND_LABELS[key] || value || 'API 模型'
+}
+
 const ARTIFACT_LABELS: Record<string, string> = {
   agent_result: 'AI 返回结果',
   patch: '代码补丁',
@@ -844,6 +857,7 @@ export function TaskDetailPage() {
               {formatMoney(summary?.cost?.cost_usd)}
             </PropRow>
             <PropRow label="模型">{modelName || '—'}</PropRow>
+            <PropRow label="后端">{backendLabel(summary?.backend)}</PropRow>
             <PropRow label="测试">{summary?.test?.status || '—'}</PropRow>
             <PropRow label="Agent">
               {summary?.agent_status || '—'}

@@ -578,6 +578,7 @@ export interface PlatformTaskSummary {
   test: { status?: string | null; has_output?: boolean } | null
   exit_status: string | null
   agent_status: string | null
+  backend?: string | null
 }
 
 export interface PlatformTaskDetail {
@@ -600,6 +601,19 @@ export interface ModelSettings {
   daily_cost_limit: number | null
   max_steps: number | null
   timeout_seconds: number | null
+  agent_backend: string | null
+}
+
+export interface RuntimeDescriptor {
+  id: string
+  label: string
+  kind: 'api' | 'cli'
+  command: string | null
+  detected: boolean
+  runnable: boolean
+  version: string | null
+  notes: string | null
+  capabilities: string[]
 }
 
 export interface ModelSettingsInput {
@@ -613,6 +627,7 @@ export interface ModelSettingsInput {
   daily_cost_limit?: number | null
   max_steps?: number | null
   timeout_seconds?: number | null
+  agent_backend?: string | null
 }
 
 export interface OverviewTaskBrief {
