@@ -2069,6 +2069,7 @@ class PlatformStore:
         *,
         agent_instance_id: str | None = None,
         orchestration_run_id: str | None = None,
+        template_id: str | None = None,
         limit: int = 50,
     ) -> list[AgentExecutionRow]:
         limit = max(1, min(int(limit), 200))
@@ -2080,6 +2081,13 @@ class PlatformStore:
         if orchestration_run_id:
             sql += " AND orchestration_run_id = ?"
             params.append(orchestration_run_id)
+        if template_id:
+            sql += (
+                " AND agent_instance_id IN ("
+                "SELECT id FROM agent_instances WHERE tenant_id = ? AND template_id = ?"
+                ")"
+            )
+            params.extend([tenant_id, template_id])
         sql += " ORDER BY created_at DESC LIMIT ?"
         params.append(limit)
         with self.db.connect() as conn:
@@ -4996,6 +5004,31 @@ class PlatformStore:
                 (tenant_id,),
             ).fetchall()
         return {str(r["status"]): int(r["n"]) for r in rows}
+
+    def task_stats_by_repository(
+        self, *, tenant_id: int
+    ) -> dict[str, dict[str, Any]]:
+        """Per-repository task counters for the workspace console."""
+        with self.db.connect() as conn:
+            rows = conn.execute(
+                "SELECT repository, COUNT(*) AS task_count, "
+                "SUM(CASE WHEN status IN ('pending','queued','running','retrying') "
+                "THEN 1 ELSE 0 END) AS active_task_count, "
+                "MAX(updated_at) AS last_task_at "
+                "FROM tasks WHERE tenant_id = ? GROUP BY repository",
+                (tenant_id,),
+            ).fetchall()
+        stats: dict[str, dict[str, Any]] = {}
+        for row in rows:
+            repository = str(row["repository"] or "")
+            if not repository:
+                continue
+            stats[repository] = {
+                "task_count": int(row["task_count"] or 0),
+                "active_task_count": int(row["active_task_count"] or 0),
+                "last_task_at": row["last_task_at"],
+            }
+        return stats
 
     def set_task_github_run(
         self,

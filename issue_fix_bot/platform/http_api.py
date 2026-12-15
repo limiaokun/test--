@@ -604,6 +604,43 @@ def _repo_dict(repo) -> dict[str, Any]:
     }
 
 
+def _repositories_with_stats(
+    store: PlatformStore, *, tenant_id: int
+) -> list[dict[str, Any]]:
+    stats = store.task_stats_by_repository(tenant_id=tenant_id)
+    empty = {"task_count": 0, "active_task_count": 0, "last_task_at": None}
+    rows: list[dict[str, Any]] = []
+    for repo in store.list_repositories(tenant_id):
+        row = _repo_dict(repo)
+        row.update(stats.get(repo.full_name, empty))
+        rows.append(row)
+    return rows
+
+
+def _tasks_with_recovery(
+    store: PlatformStore, tasks, *, repo_root: Path
+) -> list[dict[str, Any]]:
+    from issue_fix_bot.platform.recovery import describe_task_recovery
+    from issue_fix_bot.queue import create_job_queue, load_queue_settings
+
+    queue = create_job_queue(load_queue_settings(repo_root=repo_root))
+    rows: list[dict[str, Any]] = []
+    for task in tasks:
+        row = task_to_dict(task)
+        row["recovery"] = describe_task_recovery(task, queue)
+        rows.append(row)
+    return rows
+
+
+def _model_settings_payload(
+    store: PlatformStore, *, tenant_id: int, settings
+) -> dict[str, Any]:
+    return provider_public_dict(
+        store.get_provider_config(tenant_id),
+        config_secret=settings.config_secret,
+    )
+
+
 @dataclass(frozen=True)
 class PlatformContext:
     settings: PlatformSettings
@@ -2229,10 +2266,18 @@ def _handle_platform_request_body(
         assert ctx.tenant is not None
         instance_id = (query.get("agent_instance_id") or [""])[0].strip() or None
         run_id = (query.get("orchestration_run_id") or [""])[0].strip() or None
+        template_id = (query.get("template_id") or [""])[0].strip() or None
+        limit_raw = (query.get("limit") or ["50"])[0]
+        try:
+            limit = int(limit_raw)
+        except ValueError:
+            limit = 50
         executions = store.list_agent_executions(
             ctx.tenant.id,
             agent_instance_id=instance_id,
             orchestration_run_id=run_id,
+            template_id=template_id,
+            limit=limit,
         )
         return PlatformResponse(
             200,
@@ -3555,10 +3600,15 @@ def _handle_platform_request_body(
         if denied:
             return denied
         assert ctx.tenant is not None
-        repos = store.list_repositories(ctx.tenant.id)
         return PlatformResponse(
             200,
-            _json_bytes({"repositories": [_repo_dict(r) for r in repos]}),
+            _json_bytes(
+                {
+                    "repositories": _repositories_with_stats(
+                        store, tenant_id=ctx.tenant.id
+                    )
+                }
+            ),
         )
 
     if method == "POST" and route == "/api/repositories/bind":
@@ -3721,6 +3771,35 @@ def _handle_platform_request_body(
         )
 
     # --- overview (dashboard / costs / monitoring) ---
+    if method == "GET" and route == "/api/console/bootstrap":
+        denied = require_user(ctx)
+        if denied:
+            return denied
+        assert ctx.tenant is not None
+        task_limit_raw = (query.get("task_limit") or ["100"])[0]
+        try:
+            task_limit = max(1, min(int(task_limit_raw), 500))
+        except ValueError:
+            task_limit = 100
+        tasks = store.list_tasks(tenant_id=ctx.tenant.id, limit=task_limit)
+        overview = build_overview(store, tenant_id=ctx.tenant.id, repo_root=root)
+        return PlatformResponse(
+            200,
+            _json_bytes(
+                {
+                    "generated_at": overview.get("generated_at"),
+                    "overview": overview,
+                    "tasks": _tasks_with_recovery(store, tasks, repo_root=root),
+                    "repositories": _repositories_with_stats(
+                        store, tenant_id=ctx.tenant.id
+                    ),
+                    "model_settings": _model_settings_payload(
+                        store, tenant_id=ctx.tenant.id, settings=settings
+                    ),
+                }
+            ),
+        )
+
     if method == "GET" and route == "/api/overview":
         denied = require_user(ctx)
         if denied:
@@ -3834,18 +3913,9 @@ def _handle_platform_request_body(
         tasks = store.list_tasks(
             tenant_id=ctx.tenant.id, status=status, q=q, limit=limit
         )
-        from issue_fix_bot.platform.recovery import describe_task_recovery
-        from issue_fix_bot.queue import create_job_queue, load_queue_settings
-
-        queue = create_job_queue(load_queue_settings(repo_root=root))
-        payload_tasks = []
-        for t in tasks:
-            row = task_to_dict(t)
-            row["recovery"] = describe_task_recovery(t, queue)
-            payload_tasks.append(row)
         return PlatformResponse(
             200,
-            _json_bytes({"tasks": payload_tasks}),
+            _json_bytes({"tasks": _tasks_with_recovery(store, tasks, repo_root=root)}),
         )
 
     artifact_match = _TASK_ARTIFACT_RE.match(route)
