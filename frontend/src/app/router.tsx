@@ -1,5 +1,7 @@
 import { Navigate, Route, Routes } from 'react-router-dom'
+import { AuthGate } from '../components/common/AuthGate'
 import { ConsoleLayout } from '../layouts/ConsoleLayout'
+import { AdvancedPage } from '../pages/Advanced'
 import { AgentsPage } from '../pages/Agents'
 import { AuditPage } from '../pages/Audit'
 import { ContextPage } from '../pages/Context'
@@ -7,6 +9,7 @@ import { CostsPage } from '../pages/Costs'
 import { DashboardPage } from '../pages/Dashboard'
 import { DecisionsPage } from '../pages/Decisions'
 import { FleetPage } from '../pages/Fleet'
+import { HomePage } from '../pages/Home'
 import { IntegrationsPage } from '../pages/Integrations'
 import { LoginPage } from '../pages/Login'
 import { MonitoringPage } from '../pages/Monitoring'
@@ -17,18 +20,36 @@ import { SkillsPage } from '../pages/Skills'
 import { WorkflowsPage } from '../pages/Workflows'
 import { ProjectsPage } from '../pages/Projects'
 import { QueuePage } from '../pages/Queue'
-import { RepositoriesPage } from '../pages/Repositories'
 import { RequirementsPage } from '../pages/Requirements'
-import { SettingsPage } from '../pages/Settings'
+import { SimpleRepositoriesPage } from '../pages/SimpleRepositories'
+import { SimpleSettingsPage } from '../pages/SimpleSettings'
+import { SimpleTasksPage } from '../pages/SimpleTasks'
+import { TaskDetailPage } from '../pages/TaskDetail'
 import { TasksPage } from '../pages/Tasks'
+import { TestCasesPage } from '../pages/validation/TestCases'
+import { TestRunsPage } from '../pages/validation/TestRuns'
+import { TestSuitesPage } from '../pages/validation/TestSuites'
+import { ValidationOverviewPage } from '../pages/validation/ValidationOverview'
 
 export function AppRouter() {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
       <Route path="/onboarding" element={<OnboardingPage />} />
-      <Route element={<ConsoleLayout />}>
-        <Route index element={<Navigate to="/dashboard" replace />} />
+      <Route
+        element={
+          <AuthGate>
+            <ConsoleLayout />
+          </AuthGate>
+        }
+      >
+        <Route index element={<HomePage />} />
+        <Route path="/tasks" element={<SimpleTasksPage />} />
+        <Route path="/tasks/technical" element={<TasksPage />} />
+        <Route path="/tasks/:taskId" element={<TaskDetailPage />} />
+        <Route path="/repositories" element={<SimpleRepositoriesPage />} />
+        <Route path="/settings" element={<SimpleSettingsPage />} />
+        <Route path="/advanced" element={<AdvancedPage />} />
         <Route path="/dashboard" element={<DashboardPage />} />
         <Route path="/projects" element={<ProjectsPage />} />
         <Route path="/requirements" element={<RequirementsPage />} />
@@ -40,15 +61,19 @@ export function AppRouter() {
         <Route path="/orchestrations" element={<OrchestrationsPage />} />
         <Route path="/workflows" element={<WorkflowsPage />} />
         <Route path="/integrations" element={<IntegrationsPage />} />
-        <Route path="/tasks" element={<TasksPage />} />
-        <Route path="/repositories" element={<RepositoriesPage />} />
         <Route path="/fleet" element={<FleetPage />} />
+        <Route path="/validation" element={<ValidationOverviewPage />} />
+        <Route path="/validation/suites" element={<TestSuitesPage />} />
+        <Route path="/validation/suites/:suiteId" element={<TestSuitesPage />} />
+        <Route path="/validation/cases" element={<TestCasesPage />} />
+        <Route path="/validation/cases/:caseId" element={<TestCasesPage />} />
+        <Route path="/validation/runs" element={<TestRunsPage />} />
+        <Route path="/validation/runs/:runId" element={<TestRunsPage />} />
         <Route path="/queue" element={<QueuePage />} />
         <Route path="/monitoring" element={<MonitoringPage />} />
         <Route path="/costs" element={<CostsPage />} />
         <Route path="/audit" element={<AuditPage />} />
-        <Route path="/settings" element={<SettingsPage />} />
-        <Route path="*" element={<Navigate to="/dashboard" replace />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>
   )

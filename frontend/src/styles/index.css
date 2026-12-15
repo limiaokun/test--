@@ -1,19 +1,22 @@
 @import 'tailwindcss';
 
 @theme {
-  --color-bg: #0b0f19;
-  --color-sidebar: #0f172a;
-  --color-surface: #111827;
-  --color-surface-hover: #1e293b;
-  --color-border: #263244;
-  --color-text: #f8fafc;
-  --color-text-muted: #94a3b8;
-  --color-primary: #3b82f6;
-  --color-success: #22c55e;
-  --color-warning: #f59e0b;
-  --color-danger: #ef4444;
-  --font-sans: 'IBM Plex Sans', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
-  --font-mono: 'IBM Plex Mono', Consolas, monospace;
+  --color-bg: #f6f7fb;
+  --color-background: #f6f7fb;
+  --color-sidebar: #ffffff;
+  --color-surface: #ffffff;
+  --color-surface-hover: #f2f4f7;
+  --color-border: #e4e7ec;
+  --color-text: #101828;
+  --color-text-muted: #667085;
+  --color-primary: #2563eb;
+  --color-accent: #2563eb;
+  --color-success: #079455;
+  --color-warning: #dc6803;
+  --color-danger: #d92d20;
+  --font-sans:
+    'Inter', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', 'Cascadia Code', Consolas, monospace;
 }
 
 * {
@@ -29,9 +32,12 @@ body,
 body {
   margin: 0;
   font-family: var(--font-sans);
-  background: var(--color-bg);
+  background:
+    radial-gradient(circle at 8% -8%, rgb(37 99 235 / 8%), transparent 28rem),
+    var(--color-bg);
   color: var(--color-text);
   -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
 code,
@@ -46,4 +52,40 @@ a {
 
 button {
   font: inherit;
+}
+
+button:not(:disabled) {
+  cursor: pointer;
+}
+
+::selection {
+  background: rgb(37 99 235 / 18%);
+}
+
+:focus-visible {
+  outline: 2px solid rgb(37 99 235 / 55%);
+  outline-offset: 2px;
+}
+
+summary {
+  list-style: none;
+}
+
+summary::-webkit-details-marker {
+  display: none;
+}
+
+@keyframes ifb-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-fade-up {
+  animation: ifb-fade-up 220ms ease-out both;
 }

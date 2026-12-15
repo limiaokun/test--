@@ -37,6 +37,13 @@ import type {
   RequirementPriority,
   RequirementStatus,
   RequirementType,
+  ValidationCase,
+  ValidationCaseRun,
+  ValidationEvidence,
+  ValidationLogEntry,
+  ValidationOverview,
+  ValidationRun,
+  ValidationSuite,
 } from '../types/platform'
 import { apiUrl } from './config'
 
@@ -1309,4 +1316,187 @@ export async function fetchTemplateSkills(templateId: string): Promise<LoadedSki
   const data = await readJson<{ skills?: LoadedSkill[]; error?: string }>(res)
   if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
   return data.skills || []
+}
+
+export async function fetchValidationOverview(): Promise<ValidationOverview> {
+  const res = await fetch(apiUrl('/api/validation/overview'), { credentials: 'same-origin' })
+  const data = await readJson<ValidationOverview & { error?: string }>(res)
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
+  return data
+}
+
+export async function fetchValidationSuites(): Promise<ValidationSuite[]> {
+  const res = await fetch(apiUrl('/api/validation/suites'), { credentials: 'same-origin' })
+  const data = await readJson<{ suites?: ValidationSuite[]; error?: string }>(res)
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
+  return data.suites || []
+}
+
+export async function fetchValidationSuite(
+  suiteId: string,
+): Promise<{ suite: ValidationSuite; cases: ValidationCase[] }> {
+  const res = await fetch(apiUrl(`/api/validation/suites/${suiteId}`), {
+    credentials: 'same-origin',
+  })
+  const data = await readJson<{
+    suite?: ValidationSuite
+    cases?: ValidationCase[]
+    error?: string
+  }>(res)
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
+  return { suite: data.suite!, cases: data.cases || [] }
+}
+
+export async function fetchValidationCases(suiteId?: string): Promise<ValidationCase[]> {
+  const qs = suiteId ? `?suite_id=${encodeURIComponent(suiteId)}` : ''
+  const res = await fetch(apiUrl(`/api/validation/cases${qs}`), { credentials: 'same-origin' })
+  const data = await readJson<{ cases?: ValidationCase[]; error?: string }>(res)
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
+  return data.cases || []
+}
+
+export async function fetchValidationCase(
+  caseId: string,
+): Promise<{ case: ValidationCase; suite: ValidationSuite | null }> {
+  const res = await fetch(apiUrl(`/api/validation/cases/${caseId}`), {
+    credentials: 'same-origin',
+  })
+  const data = await readJson<{
+    case?: ValidationCase
+    suite?: ValidationSuite | null
+    error?: string
+  }>(res)
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
+  return { case: data.case!, suite: data.suite ?? null }
+}
+
+export async function fetchValidationCaseHistory(
+  caseId: string,
+): Promise<{ case: ValidationCase; history: ValidationCaseRun[] }> {
+  const res = await fetch(apiUrl(`/api/validation/cases/${caseId}/history`), {
+    credentials: 'same-origin',
+  })
+  const data = await readJson<{
+    case?: ValidationCase
+    history?: ValidationCaseRun[]
+    error?: string
+  }>(res)
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
+  return { case: data.case!, history: data.history || [] }
+}
+
+export async function runValidationSuite(
+  suiteId: string,
+  opts?: { sync?: boolean; environment_id?: string },
+): Promise<ValidationRun> {
+  const res = await fetch(apiUrl(`/api/validation/suites/${suiteId}/runs`), {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(opts || {}),
+  })
+  const data = await readJson<{ run?: ValidationRun; error?: string }>(res)
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
+  return data.run!
+}
+
+export async function runValidationCase(
+  caseId: string,
+  opts?: { sync?: boolean; environment_id?: string },
+): Promise<ValidationRun> {
+  const res = await fetch(apiUrl(`/api/validation/cases/${caseId}/runs`), {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(opts || {}),
+  })
+  const data = await readJson<{ run?: ValidationRun; error?: string }>(res)
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
+  return data.run!
+}
+
+export async function fetchValidationRuns(params?: {
+  status?: string
+  run_type?: string
+  limit?: number
+}): Promise<ValidationRun[]> {
+  const qs = new URLSearchParams()
+  if (params?.status) qs.set('status', params.status)
+  if (params?.run_type) qs.set('run_type', params.run_type)
+  if (params?.limit) qs.set('limit', String(params.limit))
+  const suffix = qs.toString() ? `?${qs}` : ''
+  const res = await fetch(apiUrl(`/api/validation/runs${suffix}`), {
+    credentials: 'same-origin',
+  })
+  const data = await readJson<{ runs?: ValidationRun[]; error?: string }>(res)
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
+  return data.runs || []
+}
+
+export async function fetchValidationRun(
+  runId: string,
+): Promise<{ run: ValidationRun; case_runs: ValidationCaseRun[] }> {
+  const res = await fetch(apiUrl(`/api/validation/runs/${runId}`), {
+    credentials: 'same-origin',
+  })
+  const data = await readJson<{
+    run?: ValidationRun
+    case_runs?: ValidationCaseRun[]
+    error?: string
+  }>(res)
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
+  return { run: data.run!, case_runs: data.case_runs || [] }
+}
+
+export async function fetchValidationRunCases(
+  runId: string,
+): Promise<{ run: ValidationRun; case_runs: ValidationCaseRun[] }> {
+  const res = await fetch(apiUrl(`/api/validation/runs/${runId}/cases`), {
+    credentials: 'same-origin',
+  })
+  const data = await readJson<{
+    run?: ValidationRun
+    case_runs?: ValidationCaseRun[]
+    error?: string
+  }>(res)
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
+  return { run: data.run!, case_runs: data.case_runs || [] }
+}
+
+export async function fetchValidationRunLogs(
+  runId: string,
+  afterId = 0,
+): Promise<{ status: string; logs: ValidationLogEntry[] }> {
+  const res = await fetch(
+    apiUrl(`/api/validation/runs/${runId}/logs?after_id=${afterId}`),
+    { credentials: 'same-origin' },
+  )
+  const data = await readJson<{
+    status?: string
+    logs?: ValidationLogEntry[]
+    error?: string
+  }>(res)
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
+  return { status: data.status || '', logs: data.logs || [] }
+}
+
+export async function fetchValidationEvidence(runId: string): Promise<ValidationEvidence[]> {
+  const res = await fetch(apiUrl(`/api/validation/runs/${runId}/evidence`), {
+    credentials: 'same-origin',
+  })
+  const data = await readJson<{ evidence?: ValidationEvidence[]; error?: string }>(res)
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
+  return data.evidence || []
+}
+
+export async function cancelValidationRun(runId: string): Promise<ValidationRun> {
+  const res = await fetch(apiUrl(`/api/validation/runs/${runId}/cancel`), {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+    body: '{}',
+  })
+  const data = await readJson<{ run?: ValidationRun; error?: string }>(res)
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
+  return data.run!
 }

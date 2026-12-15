@@ -699,3 +699,142 @@ export interface PlatformOverview {
     }
   }
 }
+
+export type ValidationRunStatus =
+  | 'QUEUED'
+  | 'RUNNING'
+  | 'PASSED'
+  | 'FAILED'
+  | 'BLOCKED'
+  | 'CANCELLED'
+  | 'TIMEOUT'
+  | 'SKIPPED'
+  | 'NOT_RUN'
+  | string
+
+export interface ValidationModuleSummary {
+  key: string
+  name: string
+  category: string
+  suite_id: string
+  total: number
+  passed: number
+  failed: number
+  blocked: number
+  status: ValidationRunStatus
+  last_run_id: string | null
+  last_run_at: string | null
+}
+
+export interface ValidationOverview {
+  total_cases: number
+  enabled_cases: number
+  running_runs: number
+  recent_pass_rate: number | null
+  recent_window: string
+  recent_failed_runs: number
+  modules: ValidationModuleSummary[]
+  recent_runs: Array<{
+    id: string
+    run_type: string
+    status: ValidationRunStatus
+    suite_id: string | null
+    created_at: string
+    commit_sha: string | null
+  }>
+}
+
+export interface ValidationSuite {
+  id: string
+  name: string
+  key: string
+  description: string | null
+  category: string
+  enabled: boolean
+  created_at: string
+  updated_at: string
+}
+
+export interface ValidationCase {
+  id: string
+  suite_id: string
+  key: string
+  name: string
+  description: string | null
+  test_type: string
+  priority: string
+  executor_key: string
+  config: Record<string, unknown>
+  required: boolean
+  enabled: boolean
+  sort_order: number
+  created_at: string
+  updated_at: string
+}
+
+export interface ValidationRun {
+  id: string
+  run_type: string
+  status: ValidationRunStatus
+  suite_id: string | null
+  case_id: string | null
+  environment_id: string | null
+  commit_sha: string | null
+  queue_job_id: string | null
+  cancel_requested: boolean
+  started_at: string | null
+  finished_at: string | null
+  triggered_by: string | null
+  summary: {
+    passed?: number
+    failed?: number
+    blocked?: number
+    skipped?: number
+    cancelled?: number
+    total?: number
+    [key: string]: unknown
+  }
+  created_at: string
+  updated_at: string
+}
+
+export interface ValidationCaseRun {
+  id: string
+  run_id: string
+  case_id: string
+  status: ValidationRunStatus
+  attempt: number
+  started_at: string | null
+  finished_at: string | null
+  duration_ms: number | null
+  result: {
+    assertions?: Array<Record<string, unknown>>
+    message?: string
+    blocked?: boolean
+    [key: string]: unknown
+  }
+  error_message: string | null
+  created_at: string
+  updated_at: string
+  case?: ValidationCase | null
+}
+
+export interface ValidationLogEntry {
+  id: number
+  run_id: string
+  case_run_id: string | null
+  level: string
+  message: string
+  created_at: string
+}
+
+export interface ValidationEvidence {
+  id: string
+  run_id: string
+  case_run_id: string | null
+  evidence_type: string
+  storage_path: string | null
+  metadata: Record<string, unknown>
+  checksum: string | null
+  created_at: string
+}
