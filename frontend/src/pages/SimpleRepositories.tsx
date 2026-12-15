@@ -3,9 +3,10 @@ import { Link } from 'react-router-dom'
 import { ConfirmDialog } from '../components/common/ConfirmDialog'
 import { Icon } from '../components/common/Icon'
 import { Modal } from '../components/common/Modal'
+import { HeaderButton, PageHeader } from '../components/shell/PageHeader'
+import { useWorkspace } from '../components/shell/WorkspaceContext'
 import {
   buttonClass,
-  cardClass,
   inputClass,
   labelClass,
   Notice,
@@ -13,8 +14,8 @@ import {
   Spinner,
   Toggle,
 } from '../components/common/ui'
-import { PageContainer } from '../components/layout/PageContainer'
 import { useAuth } from '../lib/auth'
+import { isTaskActiveStatus } from '../lib/taskCopy'
 import { friendlyError } from '../lib/errors'
 import {
   bindRepository,
@@ -37,6 +38,7 @@ type BindableRepository = AvailableRepository & {
 
 export function SimpleRepositoriesPage() {
   const { me, refresh } = useAuth()
+  const { tasks } = useWorkspace()
   const [repositories, setRepositories] = useState<BoundRepository[]>([])
   const [projects, setProjects] = useState<PlatformProject[]>([])
   const [loading, setLoading] = useState(true)
@@ -175,29 +177,69 @@ export function SimpleRepositoriesPage() {
     }
   }
 
+  const taskCountFor = (name: string) =>
+    tasks.filter((task) => task.repository === name).length
+  const activeCountFor = (name: string) =>
+    tasks.filter(
+      (task) =>
+        task.repository === name && isTaskActiveStatus(task.status),
+    ).length
+
   return (
-    <PageContainer>
-      <div className="mx-auto w-full max-w-6xl space-y-6">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <div className="mb-2 text-xs font-semibold uppercase tracking-[0.14em] text-primary">
-              连接代码
+    <div className="flex min-h-full flex-col">
+      <PageHeader
+        segments={[{ label: '工作区' }]}
+        leaf="仓库"
+        actions={
+          <>
+            <HeaderButton title="刷新" onClick={() => void loadRepositories(true)}>
+              <Icon name="refresh" className="h-3.5 w-3.5" />
+            </HeaderButton>
+            <button
+              type="button"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md bg-text px-3 text-[12px] font-medium text-white transition hover:bg-text/90"
+              onClick={() => setAddOpen(true)}
+            >
+              <Icon name="plus" className="h-3.5 w-3.5" />
+              添加仓库
+            </button>
+          </>
+        }
+      />
+      <div className="mx-auto w-full max-w-[1280px] px-4 py-5 sm:px-6 lg:px-8">
+        <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-text">
+          仓库
+        </h1>
+        <p className="mt-1 text-[12px] text-text-muted">
+          连接 GitHub 仓库后，AI 才能读取代码并处理你提交的任务。
+        </p>
+
+        <div className="mt-4 grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+          {[
+            { label: '已连接', value: repositories.length, hint: 'GitHub 仓库' },
+            { label: '已启用', value: enabledCount, hint: '自动处理开启' },
+            {
+              label: '私有仓库',
+              value: repositories.filter((repo) => repo.private).length,
+              hint: '仅授权成员可见',
+            },
+            { label: '关联任务', value: tasks.length, hint: '全部修复与审查' },
+          ].map((item) => (
+            <div
+              key={item.label}
+              className="rounded-xl border border-border bg-surface p-3.5"
+            >
+              <div className="text-[11px] font-medium text-text-muted">
+                {item.label}
+              </div>
+              <div className="mt-2 text-[22px] font-semibold leading-none tracking-tight text-text">
+                {item.value}
+              </div>
+              <div className="mt-1.5 truncate text-[10px] text-text-faint">
+                {item.hint}
+              </div>
             </div>
-            <h1 className="text-2xl font-semibold tracking-tight text-text sm:text-3xl">
-              仓库
-            </h1>
-            <p className="mt-2 max-w-2xl text-sm leading-6 text-text-muted">
-              连接 GitHub 仓库后，AI 才能读取代码并处理你提交的任务。
-            </p>
-          </div>
-          <button
-            type="button"
-            className={buttonClass('primary', 'lg')}
-            onClick={() => setAddOpen(true)}
-          >
-            <Icon name="plus" className="h-4 w-4" />
-            添加仓库
-          </button>
+          ))}
         </div>
 
         {pageError ? (
@@ -218,9 +260,9 @@ export function SimpleRepositoriesPage() {
           </Notice>
         ) : null}
 
-        <section className="space-y-3">
+        <section className="mt-4 space-y-3">
           <div className="flex items-center justify-between gap-3">
-            <h2 className="text-sm font-semibold text-text">已连接</h2>
+            <h2 className="text-[12px] font-semibold text-text">已连接</h2>
             {!loading && repositories.length > 0 ? (
               <span className="text-xs text-text-muted">
                 {enabledCount} / {repositories.length} 个正在自动处理
@@ -234,7 +276,7 @@ export function SimpleRepositoriesPage() {
               <Skeleton className="h-40 w-full rounded-2xl" />
             </div>
           ) : repositories.length === 0 ? (
-            <div className={`${cardClass} px-6 py-12 text-center`}>
+            <div className="rounded-xl border border-border bg-surface px-6 py-12 text-center">
               <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-primary/10 text-primary">
                 <Icon name="repo" className="h-6 w-6" />
               </div>
@@ -262,7 +304,7 @@ export function SimpleRepositoriesPage() {
                       `工作区 #${repository.project_id}`
                     : '默认工作区'
                 return (
-                  <article key={repository.full_name} className={`${cardClass} p-5`}>
+                  <article key={repository.full_name} className="rounded-xl border border-border bg-surface p-4">
                     <div className="flex items-start gap-3">
                       <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
                         <Icon name="repo" className="h-5 w-5" />
@@ -296,7 +338,14 @@ export function SimpleRepositoriesPage() {
                         label={`${repository.enabled ? '暂停' : '启用'} ${repository.full_name}`}
                       />
                     </div>
-                    <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
+                    <div className="mt-3 flex items-center gap-3 border-t border-border pt-2 text-[10px] text-text-faint">
+                      <span>{taskCountFor(repository.full_name)} 个任务</span>
+                      <span>{activeCountFor(repository.full_name)} 进行中</span>
+                      <span className="ml-auto">
+                        {repository.private ? '私有' : '公开'}
+                      </span>
+                    </div>
+                    <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
                       <span
                         className={`inline-flex items-center gap-1.5 text-xs ${
                           repository.enabled ? 'text-success' : 'text-text-muted'
@@ -509,6 +558,6 @@ export function SimpleRepositoriesPage() {
         解绑 <span className="font-medium text-text">{unbindTarget?.full_name}</span>{' '}
         后，这个仓库将不再接收新任务。已有的任务记录不会被删除。
       </ConfirmDialog>
-    </PageContainer>
+    </div>
   )
 }
