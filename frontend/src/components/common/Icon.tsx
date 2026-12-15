@@ -46,6 +46,19 @@ export type IconName =
   | 'trash'
   | 'copy'
   | 'check'
+  | 'filter'
+  | 'board'
+  | 'list'
+  | 'hash'
+  | 'folder'
+  | 'bot'
+  | 'zap'
+  | 'dollar'
+  | 'cpu'
+  | 'panel-left'
+  | 'panel-right'
+  | 'help'
+  | 'calendar'
 
 const PATHS: Record<IconName, ReactNode> = {
   home: (
@@ -322,6 +335,96 @@ const PATHS: Record<IconName, ReactNode> = {
     </>
   ),
   check: <path d="m5 12 4 4L19 6" />,
+  filter: (
+    <>
+      <path d="M4 5h16" />
+      <path d="M7 12h10" />
+      <path d="M10 19h4" />
+    </>
+  ),
+  board: (
+    <>
+      <rect x="3.5" y="4" width="5" height="16" rx="1.5" />
+      <rect x="10" y="4" width="5" height="11" rx="1.5" />
+      <rect x="16.5" y="4" width="4" height="8" rx="1.5" />
+    </>
+  ),
+  list: (
+    <>
+      <path d="M8 6h12" />
+      <path d="M8 12h12" />
+      <path d="M8 18h12" />
+      <circle cx="4" cy="6" r="1" />
+      <circle cx="4" cy="12" r="1" />
+      <circle cx="4" cy="18" r="1" />
+    </>
+  ),
+  hash: (
+    <>
+      <path d="M9 3 7 21" />
+      <path d="M17 3l-2 18" />
+      <path d="M4 8h17" />
+      <path d="M3 16h17" />
+    </>
+  ),
+  folder: (
+    <>
+      <path d="M3.5 6.5A1.5 1.5 0 0 1 5 5h4l2 2h8a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z" />
+    </>
+  ),
+  bot: (
+    <>
+      <rect x="4" y="7" width="16" height="12" rx="3" />
+      <path d="M12 3v4" />
+      <circle cx="9" cy="13" r="1" />
+      <circle cx="15" cy="13" r="1" />
+      <path d="M9 17h6" />
+    </>
+  ),
+  zap: (
+    <>
+      <path d="M13 2 5 14h6l-1 8 9-13h-6z" />
+    </>
+  ),
+  dollar: (
+    <>
+      <path d="M12 3v18" />
+      <path d="M17 7.5C17 5.6 15 4.5 12 4.5s-5 1.2-5 3 2 2.7 5 3.4 5 1.4 5 3.4-2 3.2-5 3.2-5-1.1-5-3" />
+    </>
+  ),
+  cpu: (
+    <>
+      <rect x="6" y="6" width="12" height="12" rx="2" />
+      <rect x="10" y="10" width="4" height="4" rx="1" />
+      <path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3" />
+    </>
+  ),
+  'panel-left': (
+    <>
+      <rect x="3.5" y="4" width="17" height="16" rx="2" />
+      <path d="M9 4v16" />
+    </>
+  ),
+  'panel-right': (
+    <>
+      <rect x="3.5" y="4" width="17" height="16" rx="2" />
+      <path d="M15 4v16" />
+    </>
+  ),
+  help: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M9.6 9a2.5 2.5 0 1 1 3.3 2.4c-.6.2-.9.8-.9 1.4v.7" />
+      <circle cx="12" cy="17" r=".8" />
+    </>
+  ),
+  calendar: (
+    <>
+      <rect x="3.5" y="5" width="17" height="15" rx="2" />
+      <path d="M3.5 9.5h17" />
+      <path d="M8 3v4M16 3v4" />
+    </>
+  ),
 }
 
 export function Icon({

@@ -10,6 +10,7 @@ import { DashboardPage } from '../pages/Dashboard'
 import { DecisionsPage } from '../pages/Decisions'
 import { FleetPage } from '../pages/Fleet'
 import { HomePage } from '../pages/Home'
+import { InboxPage } from '../pages/Inbox'
 import { IntegrationsPage } from '../pages/Integrations'
 import { LoginPage } from '../pages/Login'
 import { MonitoringPage } from '../pages/Monitoring'
@@ -26,6 +27,9 @@ import { SimpleSettingsPage } from '../pages/SimpleSettings'
 import { SimpleTasksPage } from '../pages/SimpleTasks'
 import { TaskDetailPage } from '../pages/TaskDetail'
 import { TasksPage } from '../pages/Tasks'
+import { TeamPage } from '../pages/Team'
+import { TeamDetailPage } from '../pages/TeamDetail'
+import { UsagePage } from '../pages/Usage'
 import { TestCasesPage } from '../pages/validation/TestCases'
 import { TestRunsPage } from '../pages/validation/TestRuns'
 import { TestSuitesPage } from '../pages/validation/TestSuites'
@@ -44,9 +48,13 @@ export function AppRouter() {
         }
       >
         <Route index element={<HomePage />} />
+        <Route path="/inbox" element={<InboxPage />} />
         <Route path="/tasks" element={<SimpleTasksPage />} />
         <Route path="/tasks/technical" element={<TasksPage />} />
         <Route path="/tasks/:taskId" element={<TaskDetailPage />} />
+        <Route path="/team" element={<TeamPage />} />
+        <Route path="/team/:templateId" element={<TeamDetailPage />} />
+        <Route path="/usage" element={<UsagePage />} />
         <Route path="/repositories" element={<SimpleRepositoriesPage />} />
         <Route path="/settings" element={<SimpleSettingsPage />} />
         <Route path="/advanced" element={<AdvancedPage />} />

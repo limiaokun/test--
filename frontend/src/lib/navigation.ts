@@ -8,10 +8,11 @@ export interface PrimaryNavItem {
 }
 
 export const PRIMARY_NAV: PrimaryNavItem[] = [
-  { to: '/', label: '首页', icon: 'home', exact: true },
+  { to: '/', label: '工作台', icon: 'home', exact: true },
+  { to: '/inbox', label: '收件箱', icon: 'inbox' },
   { to: '/tasks', label: '任务', icon: 'tasks' },
-  { to: '/repositories', label: '仓库', icon: 'repo' },
-  { to: '/settings', label: '设置', icon: 'settings' },
+  { to: '/team', label: '智能体', icon: 'bot' },
+  { to: '/usage', label: '用量', icon: 'chart' },
 ]
 
 export interface AdvancedNavItem {

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
+import type { ReactNode } from 'react'
 import { friendlyError } from '../lib/errors'
 import { formatDateTime } from '../lib/format'
 import {
@@ -23,13 +24,8 @@ import { parseTaskResult } from '../lib/taskResult'
 import type { PlatformTaskDetail } from '../types/platform'
 import { Icon } from '../components/common/Icon'
 import { ConfirmDialog } from '../components/common/ConfirmDialog'
-import {
-  buttonClass,
-  cardClass,
-  Notice,
-  Skeleton,
-  Spinner,
-} from '../components/common/ui'
+import { Spinner } from '../components/common/ui'
+import { HeaderButton, PageHeader } from '../components/shell/PageHeader'
 import { TaskStatusPill } from '../components/tasks/TaskStatusPill'
 
 const ARTIFACT_LABELS: Record<string, string> = {
@@ -53,7 +49,50 @@ function formatMoney(value: unknown): string {
   const number = Number(value)
   if (!Number.isFinite(number)) return '—'
   if (number === 0) return '$0'
-  return `$${number.toFixed(number < 0.01 ? 6 : 4)}`
+  return `$${number.toFixed(number < 0.01 ? 6 : 2)}`
+}
+
+function Panel({
+  title,
+  action,
+  children,
+  className = '',
+}: {
+  title?: string
+  action?: ReactNode
+  children: ReactNode
+  className?: string
+}) {
+  return (
+    <section className={`rounded-xl border border-border bg-surface ${className}`}>
+      {title ? (
+        <div className="flex h-10 items-center justify-between gap-3 border-b border-border px-3.5">
+          <h2 className="text-[12px] font-semibold text-text">{title}</h2>
+          {action}
+        </div>
+      ) : null}
+      {children}
+    </section>
+  )
+}
+
+function PropRow({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex items-start gap-3 py-1.5 text-[12px]">
+      <span className="w-[84px] shrink-0 text-text-faint">{label}</span>
+      <span className="min-w-0 flex-1 break-words text-text">{children}</span>
+    </div>
+  )
+}
+
+function StatusDot({ status }: { status?: string | null }) {
+  const meta = taskStatusMeta(status)
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <span className={`h-2 w-2 rounded-full ${meta.dot}`} />
+      {meta.label}
+    </span>
+  )
 }
 
 export function TaskDetailPage() {
@@ -121,7 +160,9 @@ export function TaskDetailPage() {
     return () => window.clearInterval(timer)
   }, [active, load])
 
-  const agentResultMeta = detail?.artifacts.find((artifact) => artifact.kind === 'agent_result')
+  const agentResultMeta = detail?.artifacts.find(
+    (artifact) => artifact.kind === 'agent_result',
+  )
   const agentResultKey = agentResultMeta
     ? `${agentResultMeta.attempt_id}:${agentResultMeta.bytes}:${agentResultMeta.created_at}`
     : null
@@ -201,46 +242,62 @@ export function TaskDetailPage() {
 
   if (!taskId) {
     return (
-      <div className="mx-auto w-full max-w-4xl px-4 py-8 sm:px-6 lg:px-8">
-        <Notice tone="danger" title="找不到这个任务">
-          任务链接不完整，请返回任务列表重新选择。
-        </Notice>
-        <Link to="/tasks" className={buttonClass('secondary', 'md', 'mt-4')}>
-          <Icon name="arrow-left" className="h-4 w-4" />
-          返回任务列表
-        </Link>
+      <div className="p-6">
+        <Panel className="p-6 text-center">
+          <p className="text-[13px] text-text">任务链接不完整。</p>
+          <Link
+            to="/tasks"
+            className="mt-3 inline-flex text-[12px] text-primary hover:underline"
+          >
+            返回任务列表
+          </Link>
+        </Panel>
       </div>
     )
   }
 
   if (loading && !detail) {
-    return <TaskDetailSkeleton />
+    return (
+      <div className="p-5">
+        <div className="h-4 w-24 animate-pulse rounded bg-surface-hover" />
+        <div className="mt-4 h-8 w-2/3 animate-pulse rounded bg-surface-hover" />
+        <div className="mt-6 grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
+          <div className="h-72 animate-pulse rounded-xl bg-surface-hover" />
+          <div className="h-72 animate-pulse rounded-xl bg-surface-hover" />
+        </div>
+      </div>
+    )
   }
 
   if (error && !detail) {
     return (
-      <div className="mx-auto w-full max-w-4xl px-4 py-10 sm:px-6 lg:px-8">
-        <div className={`${cardClass} px-6 py-10 text-center`}>
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-danger/10 text-danger">
-            <Icon name="alert" className="h-6 w-6" />
+      <div className="p-6">
+        <Panel className="px-6 py-10 text-center">
+          <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-danger/10 text-danger">
+            <Icon name="alert" className="h-5 w-5" />
           </div>
-          <h1 className="mt-4 text-lg font-semibold text-text">暂时打不开这个任务</h1>
-          <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-text-muted">{error}</p>
-          <div className="mt-5 flex flex-col-reverse justify-center gap-2 sm:flex-row">
-            <Link to="/tasks" className={buttonClass('secondary')}>
-              <Icon name="arrow-left" className="h-4 w-4" />
-              返回任务列表
+          <h1 className="mt-3 text-[15px] font-semibold text-text">
+            暂时打不开这个任务
+          </h1>
+          <p className="mx-auto mt-1.5 max-w-md text-[12px] leading-5 text-text-muted">
+            {error}
+          </p>
+          <div className="mt-4 flex justify-center gap-2">
+            <Link
+              to="/tasks"
+              className="inline-flex h-8 items-center rounded-md border border-border px-3 text-[12px] text-text transition hover:bg-surface-hover"
+            >
+              返回任务
             </Link>
             <button
               type="button"
-              className={buttonClass('primary')}
               onClick={() => void load(false)}
+              className="inline-flex h-8 items-center rounded-md bg-text px-3 text-[12px] font-medium text-white"
             >
-              <Icon name="refresh" className="h-4 w-4" />
               重试
             </button>
           </div>
-        </div>
+        </Panel>
       </div>
     )
   }
@@ -267,7 +324,9 @@ export function TaskDetailPage() {
     task.status.toLowerCase() === 'pending' ||
     task.status.toLowerCase() === 'queued' ||
     (task.status.toLowerCase() === 'running' && Boolean(recovery?.recoverable))
-  const canRetry = ['failed', 'dead', 'cancelled'].includes(task.status.toLowerCase())
+  const canRetry = ['failed', 'dead', 'cancelled'].includes(
+    task.status.toLowerCase(),
+  )
   const cancelled = task.status.toLowerCase() === 'cancelled'
   const hasReadableResult = Boolean(
     parsedResult.text ||
@@ -277,415 +336,362 @@ export function TaskDetailPage() {
   )
 
   return (
-    <div className="mx-auto w-full max-w-[1040px] px-4 pb-28 pt-5 sm:px-6 sm:pt-7 lg:px-8 lg:pb-12">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <Link
-          to="/tasks"
-          className="inline-flex items-center gap-2 text-sm font-medium text-text-muted transition hover:text-text"
-        >
-          <Icon name="arrow-left" className="h-4 w-4" />
-          返回任务
-        </Link>
-        <button
-          type="button"
-          disabled={refreshing}
-          onClick={() => void load(true)}
-          className={buttonClass('ghost', 'sm')}
-        >
-          {refreshing ? <Spinner /> : <Icon name="refresh" className="h-4 w-4" />}
-          {refreshing ? '刷新中…' : '刷新'}
-        </button>
-      </div>
+    <div className="flex min-h-full flex-col">
+      <PageHeader
+        segments={[{ label: '任务', to: '/tasks' }]}
+        leaf={
+          <span className="max-w-[52vw] truncate">
+            {issue || displayTaskTitle(task)}
+          </span>
+        }
+        actions={
+          <>
+            <HeaderButton title="刷新" onClick={() => void load(true)}>
+              {refreshing ? (
+                <Spinner className="h-3.5 w-3.5" />
+              ) : (
+                <Icon name="refresh" className="h-3.5 w-3.5" />
+              )}
+            </HeaderButton>
+            {canRetry ? (
+              <button
+                type="button"
+                disabled={Boolean(busyAction)}
+                onClick={() =>
+                  void runAction('retry', () => retryTask(task.id), '任务已重新提交。')
+                }
+                className="inline-flex h-8 items-center gap-1.5 rounded-md bg-text px-3 text-[12px] font-medium text-white transition hover:bg-text/90 disabled:opacity-50"
+              >
+                {busyAction === 'retry' ? (
+                  <Spinner className="h-3.5 w-3.5" />
+                ) : (
+                  <Icon name="refresh" className="h-3.5 w-3.5" />
+                )}
+                重新尝试
+              </button>
+            ) : null}
+            {canCancel ? (
+              <HeaderButton title="取消任务" onClick={() => setCancelConfirmOpen(true)}>
+                <Icon name="x-circle" className="h-3.5 w-3.5" />
+              </HeaderButton>
+            ) : null}
+            {task.github_run_url ? (
+              <a
+                href={task.github_run_url}
+                target="_blank"
+                rel="noreferrer"
+                title="打开 GitHub Actions"
+                className="flex h-8 w-8 items-center justify-center rounded-md text-text-muted transition hover:bg-surface-hover hover:text-text"
+              >
+                <Icon name="external" className="h-3.5 w-3.5" />
+              </a>
+            ) : null}
+          </>
+        }
+      />
 
-      <div className="mt-4 flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className={`inline-flex items-center gap-1.5 text-xs font-medium text-text-muted`}>
-              <span className={`flex h-7 w-7 items-center justify-center rounded-lg ${mode.tone}`}>
-                <Icon name={mode.icon} className="h-4 w-4" />
-              </span>
-              {mode.label}
+      <div className="mx-auto grid w-full max-w-[1400px] min-w-0 lg:grid-cols-[minmax(0,1fr)_320px]">
+        <main className="min-w-0 px-4 py-5 sm:px-6 lg:px-8">
+          <div className="flex items-center gap-2">
+            <span
+              className={`flex h-7 w-7 items-center justify-center rounded-md ${mode.tone}`}
+            >
+              <Icon name={mode.icon} className="h-3.5 w-3.5" />
             </span>
+            <span className="text-[12px] text-text-muted">{mode.label}</span>
             <TaskStatusPill status={task.status} />
           </div>
-          <h1 className="mt-3 text-2xl font-semibold tracking-tight text-text sm:text-3xl">
+          <h1 className="mt-3 text-[26px] font-semibold leading-tight tracking-[-0.03em] text-text">
             {displayTaskTitle(task)}
           </h1>
-          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-text-muted">
+          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-text-faint">
             <span className="inline-flex min-w-0 items-center gap-1.5">
-              <Icon name="repo" className="h-4 w-4 shrink-0" />
+              <Icon name="repo" className="h-3.5 w-3.5" />
               <span className="truncate">{task.repository || '未指定仓库'}</span>
             </span>
             {issue ? <span>{issue}</span> : null}
             <span className="inline-flex items-center gap-1.5">
-              <Icon name="clock" className="h-4 w-4" />
+              <Icon name="clock" className="h-3.5 w-3.5" />
               {formatRelativeTime(task.updated_at || task.created_at)}更新
             </span>
           </div>
-        </div>
 
-        <div className="flex shrink-0 flex-wrap items-center gap-2">
-          {canRetry ? (
-            <button
-              type="button"
-              disabled={Boolean(busyAction)}
-              className={buttonClass('primary')}
-              onClick={() =>
-                void runAction('retry', () => retryTask(task.id), '任务已重新提交。')
-              }
-            >
-              {busyAction === 'retry' ? <Spinner /> : <Icon name="refresh" className="h-4 w-4" />}
-              {busyAction === 'retry' ? '提交中…' : '重新尝试'}
-            </button>
+          {actionError ? (
+            <div className="mt-4 rounded-lg border border-danger/20 bg-danger/5 px-3 py-2 text-[12px] text-danger">
+              {actionError}
+            </div>
           ) : null}
-          {canCancel ? (
-            <button
-              type="button"
-              disabled={Boolean(busyAction)}
-              className={buttonClass('secondary')}
-              onClick={() => setCancelConfirmOpen(true)}
-            >
-              {busyAction === 'cancel' ? <Spinner /> : <Icon name="x-circle" className="h-4 w-4" />}
-              {busyAction === 'cancel' ? '取消中…' : '取消任务'}
-            </button>
+          {actionNotice ? (
+            <div className="mt-4 rounded-lg border border-success/20 bg-success/5 px-3 py-2 text-[12px] text-success">
+              {actionNotice}
+            </div>
           ) : null}
-          {task.github_run_url ? (
-            <a
-              href={task.github_run_url}
-              target="_blank"
-              rel="noreferrer"
-              className={buttonClass('secondary')}
-            >
-              <Icon name="external" className="h-4 w-4" />
-              运行记录
-            </a>
+          {error && detail ? (
+            <div className="mt-4 rounded-lg border border-warning/20 bg-warning/5 px-3 py-2 text-[12px] text-warning">
+              最新状态暂时没有更新：{error}
+            </div>
           ) : null}
-        </div>
-      </div>
 
-      {actionError ? (
-        <div className="mt-5">
-          <Notice tone="danger" title="操作没有完成">
-            {actionError}
-          </Notice>
-        </div>
-      ) : null}
-      {actionNotice ? (
-        <div className="mt-5">
-          <Notice tone="success">{actionNotice}</Notice>
-        </div>
-      ) : null}
-      {error && detail ? (
-        <div className="mt-5">
-          <Notice
-            tone="warning"
-            title="最新状态暂时没有更新"
+          {attention ? (
+            <div className="mt-4 rounded-lg border border-danger/20 bg-danger/5 px-3.5 py-3">
+              <div className="text-[12px] font-semibold text-danger">
+                {task.status.toLowerCase() === 'dead'
+                  ? '任务已停止'
+                  : '任务没有顺利完成'}
+              </div>
+              <p className="mt-1 whitespace-pre-wrap break-words text-[12px] leading-5 text-danger/80">
+                {task.last_error ||
+                  task.reason ||
+                  'AI 没有完成这次处理，可以重新尝试，或补充更具体的错误信息。'}
+              </p>
+            </div>
+          ) : null}
+
+          {recovery?.recoverable ? (
+            <div className="mt-4 flex flex-col gap-3 rounded-lg border border-warning/25 bg-warning/5 px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <div className="text-[12px] font-semibold text-text">
+                  任务看起来卡住了
+                </div>
+                <p className="mt-0.5 text-[11px] text-text-muted">
+                  可释放运行占位或重新排队，不会改动仓库内容。
+                </p>
+              </div>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  disabled={Boolean(busyAction)}
+                  onClick={() =>
+                    void runAction(
+                      'release',
+                      () => recoverTask(task.id, 'release'),
+                      '已释放卡住的运行占位。',
+                    )
+                  }
+                  className="inline-flex h-7 items-center rounded-md border border-border bg-surface px-2.5 text-[11px] font-medium text-text hover:bg-surface-hover"
+                >
+                  {busyAction === 'release' ? <Spinner className="h-3 w-3" /> : null}
+                  释放
+                </button>
+                <button
+                  type="button"
+                  disabled={Boolean(busyAction)}
+                  onClick={() =>
+                    void runAction(
+                      'requeue',
+                      () => recoverTask(task.id, 'requeue'),
+                      '任务已重新排队。',
+                    )
+                  }
+                  className="inline-flex h-7 items-center rounded-md bg-text px-2.5 text-[11px] font-medium text-white hover:bg-text/90"
+                >
+                  {busyAction === 'requeue' ? <Spinner className="h-3 w-3" /> : null}
+                  重新排队
+                </button>
+              </div>
+            </div>
+          ) : null}
+
+          <Panel
+            title="处理结果"
+            className="mt-4"
+            action={
+              <span className="text-[11px] text-text-faint">{status.description}</span>
+            }
+          >
+            <div className="px-3.5 py-3.5 sm:px-4">
+              {agentResultLoading ? (
+                <div className="space-y-2">
+                  <div className="h-3.5 w-4/5 animate-pulse rounded bg-surface-hover" />
+                  <div className="h-3.5 w-full animate-pulse rounded bg-surface-hover" />
+                  <div className="h-3.5 w-3/5 animate-pulse rounded bg-surface-hover" />
+                </div>
+              ) : agentResultError ? (
+                <p className="text-[12px] text-warning">{agentResultError}</p>
+              ) : hasReadableResult ? (
+                <div className="space-y-4">
+                  {parsedResult.text ? (
+                    <div className="whitespace-pre-wrap break-words text-[13px] leading-6 text-text">
+                      {parsedResult.text}
+                    </div>
+                  ) : null}
+                  {parsedResult.fields.length > 0 ? (
+                    <dl className="grid gap-2 rounded-lg bg-surface-hover/50 p-3 sm:grid-cols-[6.5rem_1fr]">
+                      {parsedResult.fields.map((field) => (
+                        <div
+                          key={`${field.label}-${field.value}`}
+                          className="contents"
+                        >
+                          <dt className="text-[11px] text-text-faint">{field.label}</dt>
+                          <dd className="break-words text-[12px] text-text">
+                            {field.value}
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
+                  ) : null}
+                  {parsedResult.files.length > 0 ? (
+                    <div>
+                      <div className="text-[11px] font-medium text-text-faint">
+                        涉及文件
+                      </div>
+                      <ul className="mt-1.5 flex flex-wrap gap-1.5">
+                        {parsedResult.files.map((file) => (
+                          <li
+                            key={file}
+                            className="max-w-full rounded bg-surface-hover px-2 py-1 font-mono text-[10px] text-text-muted"
+                          >
+                            <span className="break-all">{file}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : null}
+                  {parsedResult.links.length > 0 ? (
+                    <div className="flex flex-wrap gap-2">
+                      {parsedResult.links.map((link) => (
+                        <a
+                          key={link.url}
+                          href={link.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex h-8 items-center gap-1.5 rounded-md bg-text px-3 text-[12px] font-medium text-white hover:bg-text/90"
+                        >
+                          <Icon name="external" className="h-3.5 w-3.5" />
+                          {link.label}
+                        </a>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+              ) : active ? (
+                <div className="flex flex-col items-center py-7 text-center">
+                  <div
+                    className={`flex h-12 w-12 items-center justify-center rounded-xl ${
+                      waitingForWorker
+                        ? 'bg-sky-50 text-sky-600'
+                        : 'bg-primary/10 text-primary'
+                    }`}
+                  >
+                    <Icon
+                      name={waitingForWorker ? 'clock' : 'sparkles'}
+                      className="h-5 w-5"
+                    />
+                  </div>
+                  <h3 className="mt-3 text-[13px] font-semibold text-text">
+                    {waitingForWorker ? '任务已进入队列' : 'AI 正在处理'}
+                  </h3>
+                  <p className="mt-1 max-w-md text-[12px] leading-5 text-text-muted">
+                    {waitingForWorker
+                      ? '等待后台开始处理。页面会自动刷新，关闭页面不会中断任务。'
+                      : `${mode.description}。页面会自动刷新，关闭页面不会中断任务。`}
+                  </p>
+                </div>
+              ) : cancelled ? (
+                <div className="py-6 text-center">
+                  <Icon name="x-circle" className="mx-auto h-5 w-5 text-text-faint" />
+                  <p className="mt-2 text-[13px] font-medium text-text">任务已取消</p>
+                  <p className="mt-1 text-[12px] text-text-muted">
+                    需要继续时，可以重新尝试。
+                  </p>
+                </div>
+              ) : canRetry ? (
+                <div className="py-6 text-center">
+                  <Icon name="alert" className="mx-auto h-5 w-5 text-text-faint" />
+                  <p className="mt-2 text-[13px] font-medium text-text">
+                    这次没有生成可用结果
+                  </p>
+                  <p className="mt-1 text-[12px] text-text-muted">
+                    可以重新尝试，或补充更具体的信息后再次提交。
+                  </p>
+                </div>
+              ) : (
+                <div className="py-6 text-center">
+                  <Icon name="check-circle" className="mx-auto h-5 w-5 text-success" />
+                  <p className="mt-2 text-[13px] font-medium text-text">
+                    任务已结束，没有额外结果
+                  </p>
+                </div>
+              )}
+            </div>
+          </Panel>
+
+          <Panel title="活动" className="mt-4">
+            <ol className="px-3.5 py-2">
+              <li className="relative flex gap-3 py-2">
+                <span className="mt-1 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-surface-hover text-text-faint">
+                  <Icon name="plus" className="h-3 w-3" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="text-[12px] font-medium text-text">任务创建</div>
+                  <div className="text-[11px] text-text-faint">
+                    {formatDateTime(task.created_at)} · {mode.label}
+                  </div>
+                </div>
+              </li>
+              {detail?.attempts.map((attempt) => (
+                <li key={attempt.id} className="relative flex gap-3 py-2">
+                  <span
+                    className={`mt-1 flex h-5 w-5 shrink-0 items-center justify-center rounded-full ${
+                      attempt.status.toLowerCase() === 'succeeded'
+                        ? 'bg-success/10 text-success'
+                        : attempt.status.toLowerCase() === 'failed'
+                          ? 'bg-danger/10 text-danger'
+                          : 'bg-surface-hover text-text-faint'
+                    }`}
+                  >
+                    <Icon
+                      name={
+                        attempt.status.toLowerCase() === 'succeeded'
+                          ? 'check'
+                          : attempt.status.toLowerCase() === 'failed'
+                            ? 'x-circle'
+                            : 'refresh'
+                      }
+                      className="h-3 w-3"
+                    />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[12px] font-medium text-text">
+                      第 {attempt.attempt_no} 次尝试 · {attempt.status}
+                    </div>
+                    {attempt.error ? (
+                      <div className="mt-0.5 break-words text-[11px] leading-4 text-danger">
+                        {attempt.error}
+                      </div>
+                    ) : null}
+                    <div className="text-[11px] text-text-faint">
+                      {formatDateTime(attempt.created_at)}
+                      {attempt.finished_at
+                        ? ` → ${formatDateTime(attempt.finished_at)}`
+                        : ''}
+                    </div>
+                  </div>
+                </li>
+              ))}
+              <li className="relative flex gap-3 py-2">
+                <span className="mt-1 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-surface-hover text-text-faint">
+                  <Icon name="clock" className="h-3 w-3" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="text-[12px] font-medium text-text">
+                    最近更新 · {status.label}
+                  </div>
+                  <div className="text-[11px] text-text-faint">
+                    {formatDateTime(task.updated_at)}
+                  </div>
+                </div>
+              </li>
+            </ol>
+          </Panel>
+
+          <Panel
+            title="运行产物"
+            className="mt-4"
             action={
               <button
                 type="button"
-                className={buttonClass('secondary', 'sm')}
-                onClick={() => void load(true)}
-              >
-                重试
-              </button>
-            }
-          >
-            {error}
-          </Notice>
-        </div>
-      ) : null}
-
-      {attention ? (
-        <div className="mt-5">
-          <Notice
-            tone={task.status.toLowerCase() === 'dead' ? 'warning' : 'danger'}
-            title={task.status.toLowerCase() === 'dead' ? '任务已停止' : '任务没有顺利完成'}
-          >
-            <div className="space-y-2">
-              <p>
-                {task.last_error ||
-                  task.reason ||
-                  'AI 没有完成这次处理，可以重新尝试，或把更具体的错误信息补充到任务里。'}
-              </p>
-              <p className="text-xs">
-                {canRetry
-                  ? '可以直接重新尝试；如果仍然失败，建议缩小任务范围后再提交。'
-                  : '任务仍在处理中，稍后会自动刷新。'}
-              </p>
-            </div>
-          </Notice>
-        </div>
-      ) : null}
-
-      {recovery?.recoverable ? (
-        <div className="mt-5 rounded-2xl border border-warning/25 bg-warning/5 p-4 sm:p-5">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <div className="text-sm font-semibold text-text">任务看起来卡住了</div>
-              <p className="mt-1 text-sm leading-6 text-text-muted">
-                可以释放当前运行占位，或重新排队继续处理。不会改动仓库内容。
-              </p>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
                 disabled={Boolean(busyAction)}
-                className={buttonClass('secondary', 'sm')}
-                onClick={() =>
-                  void runAction(
-                    'release',
-                    () => recoverTask(task.id, 'release'),
-                    '已释放卡住的运行占位。',
-                  )
-                }
-              >
-                {busyAction === 'release' ? <Spinner /> : null}
-                释放卡住任务
-              </button>
-              <button
-                type="button"
-                disabled={Boolean(busyAction)}
-                className={buttonClass('primary', 'sm')}
-                onClick={() =>
-                  void runAction(
-                    'requeue',
-                    () => recoverTask(task.id, 'requeue'),
-                    '任务已重新排队。',
-                  )
-                }
-              >
-                {busyAction === 'requeue' ? <Spinner /> : <Icon name="refresh" className="h-4 w-4" />}
-                重新排队
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : null}
-
-      <section className={`${cardClass} mt-6 overflow-hidden`}>
-        <div className="border-b border-border px-5 py-4 sm:px-6">
-          <div className="flex items-center gap-2">
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10 text-primary">
-              <Icon name="sparkles" className="h-4 w-4" />
-            </span>
-            <div>
-              <h2 className="text-base font-semibold text-text">处理结果</h2>
-              <p className="text-xs text-text-muted">{status.description}</p>
-            </div>
-          </div>
-        </div>
-
-        <div className="px-5 py-5 sm:px-6 sm:py-6">
-          {agentResultLoading ? (
-            <div className="space-y-3">
-              <Skeleton className="h-4 w-4/5" />
-              <Skeleton className="h-4 w-full" />
-              <Skeleton className="h-4 w-3/5" />
-            </div>
-          ) : agentResultError ? (
-            <Notice tone="warning" title="结果暂时无法读取">
-              {agentResultError}
-            </Notice>
-          ) : hasReadableResult ? (
-            <div className="space-y-5">
-              {parsedResult.text ? (
-                <div className="whitespace-pre-wrap break-words text-[15px] leading-7 text-text">
-                  {parsedResult.text}
-                </div>
-              ) : null}
-
-              {parsedResult.fields.length > 0 ? (
-                <dl className="grid gap-3 rounded-xl bg-bg/70 p-4 sm:grid-cols-[7rem_1fr]">
-                  {parsedResult.fields.map((field) => (
-                    <div key={`${field.label}-${field.value}`} className="contents">
-                      <dt className="text-sm text-text-muted">{field.label}</dt>
-                      <dd className="break-words text-sm text-text">{field.value}</dd>
-                    </div>
-                  ))}
-                </dl>
-              ) : null}
-
-              {parsedResult.files.length > 0 ? (
-                <div>
-                  <h3 className="text-sm font-medium text-text">涉及文件</h3>
-                  <ul className="mt-2 flex flex-wrap gap-2">
-                    {parsedResult.files.map((file) => (
-                      <li
-                        key={file}
-                        className="max-w-full rounded-lg bg-surface-hover px-2.5 py-1.5 font-mono text-xs text-text-muted"
-                      >
-                        <span className="break-all">{file}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ) : null}
-
-              {parsedResult.links.length > 0 ? (
-                <div className="flex flex-wrap gap-2">
-                  {parsedResult.links.map((link) => (
-                    <a
-                      key={link.url}
-                      href={link.url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className={buttonClass('primary')}
-                    >
-                      <Icon name="external" className="h-4 w-4" />
-                      {link.label}
-                    </a>
-                  ))}
-                </div>
-              ) : null}
-            </div>
-          ) : active ? (
-            <div className="flex flex-col items-center py-7 text-center">
-              <div
-                className={`relative flex h-14 w-14 items-center justify-center rounded-2xl ${
-                  waitingForWorker
-                    ? 'bg-sky-50 text-sky-600'
-                    : 'bg-primary/10 text-primary'
-                }`}
-              >
-                <Icon
-                  name={waitingForWorker ? 'clock' : 'sparkles'}
-                  className="h-6 w-6"
-                />
-                {waitingForWorker ? null : (
-                  <span className="absolute -right-1 -top-1 flex h-4 w-4">
-                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary/30" />
-                    <span className="relative inline-flex h-4 w-4 rounded-full bg-primary" />
-                  </span>
-                )}
-              </div>
-              <h3 className="mt-4 text-base font-semibold text-text">
-                {waitingForWorker ? '任务已进入队列' : 'AI 正在处理'}
-              </h3>
-              <p className="mt-1 max-w-md text-sm leading-6 text-text-muted">
-                {waitingForWorker
-                  ? '正在等待后台开始处理。页面会自动刷新，关闭页面不会中断任务。'
-                  : `${mode.description}。页面会自动刷新，关闭页面不会中断任务。`}
-              </p>
-            </div>
-          ) : cancelled ? (
-            <div className="rounded-xl border border-dashed border-border px-5 py-7 text-center">
-              <Icon name="x-circle" className="mx-auto h-6 w-6 text-text-muted" />
-              <h3 className="mt-3 text-sm font-semibold text-text">任务已取消</h3>
-              <p className="mt-1 text-sm leading-6 text-text-muted">
-                任务在完成前被取消。需要继续时，可以重新尝试。
-              </p>
-            </div>
-          ) : canRetry ? (
-            <div className="rounded-xl border border-dashed border-border px-5 py-7 text-center">
-              <Icon name="alert" className="mx-auto h-6 w-6 text-text-muted" />
-              <h3 className="mt-3 text-sm font-semibold text-text">这次没有生成可用结果</h3>
-              <p className="mt-1 text-sm text-text-muted">可以重新尝试，或补充更具体的信息后再次提交。</p>
-            </div>
-          ) : (
-            <div className="rounded-xl border border-dashed border-border px-5 py-7 text-center">
-              <Icon name="check-circle" className="mx-auto h-6 w-6 text-success" />
-              <h3 className="mt-3 text-sm font-semibold text-text">任务已结束，没有额外结果</h3>
-              <p className="mt-1 text-sm text-text-muted">
-                如果这部分信息对你很重要，可以到下方技术详情同步运行产物。
-              </p>
-            </div>
-          )}
-        </div>
-      </section>
-
-      <details className={`${cardClass} group mt-5`}>
-        <summary className="flex cursor-pointer list-none items-center justify-between gap-4 px-5 py-4 sm:px-6">
-          <span className="flex items-center gap-2.5">
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-surface-hover text-text-muted">
-              <Icon name="terminal" className="h-4 w-4" />
-            </span>
-            <span>
-              <span className="block text-sm font-semibold text-text">技术详情</span>
-              <span className="block text-xs text-text-muted">日志、产物、执行记录与运行环境</span>
-            </span>
-          </span>
-          <Icon
-            name="chevron-down"
-            className="h-4 w-4 text-text-muted transition group-open:rotate-180"
-          />
-        </summary>
-
-        <div className="space-y-6 border-t border-border px-5 py-5 sm:px-6 sm:py-6">
-          <section>
-            <h3 className="text-xs font-semibold uppercase tracking-[0.12em] text-text-muted">
-              任务信息
-            </h3>
-            <dl className="mt-3 grid gap-x-6 gap-y-3 text-sm sm:grid-cols-[9rem_1fr]">
-              <dt className="text-text-muted">任务编号</dt>
-              <dd className="flex min-w-0 items-center gap-2">
-                <code className="break-all text-xs text-text">{task.id}</code>
-                <button
-                  type="button"
-                  aria-label="复制任务编号"
-                  onClick={() => void copyTaskId()}
-                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-text-muted hover:bg-surface-hover hover:text-text"
-                >
-                  <Icon name={copied ? 'check' : 'copy'} className="h-3.5 w-3.5" />
-                </button>
-              </dd>
-              <dt className="text-text-muted">执行次数</dt>
-              <dd>
-                {task.attempts} / {task.max_attempts}
-              </dd>
-              <dt className="text-text-muted">创建时间</dt>
-              <dd>{formatDateTime(task.created_at)}</dd>
-              <dt className="text-text-muted">更新时间</dt>
-              <dd>{formatDateTime(task.updated_at)}</dd>
-              <dt className="text-text-muted">队列任务</dt>
-              <dd className="break-all font-mono text-xs">{task.queue_job_id || '—'}</dd>
-              <dt className="text-text-muted">交付记录</dt>
-              <dd className="break-all font-mono text-xs">{task.delivery_id || '—'}</dd>
-              <dt className="text-text-muted">内部说明</dt>
-              <dd className="break-words">{task.last_error || task.reason || '—'}</dd>
-            </dl>
-          </section>
-
-          <section>
-            <h3 className="text-xs font-semibold uppercase tracking-[0.12em] text-text-muted">
-              执行记录
-            </h3>
-            {detail && detail.attempts.length > 0 ? (
-              <ul className="mt-3 space-y-2">
-                {detail.attempts.map((attempt) => (
-                  <li
-                    key={attempt.id}
-                    className="rounded-xl border border-border px-3.5 py-3 text-sm"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-medium text-text">第 {attempt.attempt_no} 次</span>
-                      <span className="text-xs text-text-muted">{attempt.status}</span>
-                    </div>
-                    {attempt.error ? (
-                      <p className="mt-1.5 break-words text-xs leading-5 text-danger">
-                        {attempt.error}
-                      </p>
-                    ) : null}
-                    <p className="mt-1.5 text-xs text-text-muted">
-                      {formatDateTime(attempt.created_at)}
-                      {attempt.finished_at ? ` → ${formatDateTime(attempt.finished_at)}` : ''}
-                    </p>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="mt-3 text-sm text-text-muted">暂无执行记录。</p>
-            )}
-          </section>
-
-          <section>
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <h3 className="text-xs font-semibold uppercase tracking-[0.12em] text-text-muted">
-                运行产物
-              </h3>
-              <button
-                type="button"
-                disabled={Boolean(busyAction)}
-                className={buttonClass('secondary', 'sm')}
                 onClick={() =>
                   void runAction(
                     'sync',
@@ -693,41 +699,56 @@ export function TaskDetailPage() {
                     '已同步最新的运行产物。',
                   )
                 }
+                className="inline-flex h-6 items-center gap-1 rounded px-1.5 text-[11px] text-text-faint transition hover:bg-surface-hover hover:text-text"
               >
-                {busyAction === 'sync' ? <Spinner /> : <Icon name="refresh" className="h-4 w-4" />}
-                {busyAction === 'sync' ? '同步中…' : '同步运行产物'}
+                {busyAction === 'sync' ? (
+                  <Spinner className="h-3 w-3" />
+                ) : (
+                  <Icon name="refresh" className="h-3 w-3" />
+                )}
+                同步
               </button>
-            </div>
+            }
+          >
             {detail && detail.artifacts.length > 0 ? (
-              <ul className="mt-3 space-y-2">
+              <ul className="divide-y divide-border">
                 {detail.artifacts.map((artifact) => {
                   const open = expandedArtifact === artifact.kind
                   return (
-                    <li key={`${artifact.kind}-${artifact.attempt_id}`} className="rounded-xl border border-border">
+                    <li key={`${artifact.kind}-${artifact.attempt_id}`}>
                       <button
                         type="button"
                         onClick={() => void toggleArtifact(artifact.kind)}
-                        className="flex w-full items-center justify-between gap-3 px-3.5 py-3 text-left text-sm hover:bg-surface-hover/60"
+                        className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left transition hover:bg-surface-hover"
                       >
-                        <span className="min-w-0">
-                          <span className="block font-medium text-text">{artifactLabel(artifact.kind)}</span>
-                          <span className="block text-xs text-text-muted">
-                            {artifact.content_type} · {artifact.bytes} bytes · 第 {artifact.attempt_id} 次尝试
+                        <Icon
+                          name="terminal"
+                          className="h-3.5 w-3.5 shrink-0 text-text-faint"
+                        />
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-[12px] font-medium text-text">
+                            {artifactLabel(artifact.kind)}
+                          </span>
+                          <span className="block text-[10px] text-text-faint">
+                            {artifact.content_type} · {artifact.bytes} bytes · 尝试{' '}
+                            {artifact.attempt_id}
                           </span>
                         </span>
-                        <span className="shrink-0 text-xs text-primary">{open ? '收起' : '查看'}</span>
+                        <span className="shrink-0 text-[11px] text-text-muted">
+                          {open ? '收起' : '查看'}
+                        </span>
                       </button>
                       {open ? (
-                        <div className="border-t border-border bg-bg/70 p-3.5">
+                        <div className="border-t border-border bg-surface-hover/30 px-3.5 py-3">
                           {artifactError ? (
-                            <Notice tone="danger">{artifactError}</Notice>
+                            <p className="text-[11px] text-danger">{artifactError}</p>
                           ) : artifactLoading ? (
-                            <div className="flex items-center gap-2 text-sm text-text-muted">
-                              <Spinner />
+                            <div className="flex items-center gap-2 text-[11px] text-text-faint">
+                              <Spinner className="h-3 w-3" />
                               正在读取…
                             </div>
                           ) : (
-                            <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-surface p-3 font-mono text-xs leading-5 text-text">
+                            <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-all rounded bg-surface p-2.5 font-mono text-[10px] leading-4 text-text">
                               {artifactText || '（空）'}
                             </pre>
                           )}
@@ -738,89 +759,134 @@ export function TaskDetailPage() {
                 })}
               </ul>
             ) : (
-              <p className="mt-3 text-sm text-text-muted">尚未索引运行产物。</p>
+              <div className="px-3.5 py-5 text-center text-[11px] text-text-faint">
+                尚未索引运行产物。
+              </div>
             )}
-          </section>
+          </Panel>
 
-          <section>
-            <h3 className="text-xs font-semibold uppercase tracking-[0.12em] text-text-muted">
-              运行摘要
-            </h3>
-            {summary ? (
-              <dl className="mt-3 grid gap-x-6 gap-y-3 text-sm sm:grid-cols-[9rem_1fr]">
-                <dt className="text-text-muted">Agent 状态</dt>
-                <dd>
-                  {summary.agent_status || '—'}
-                  {summary.exit_status ? ` (${summary.exit_status})` : ''}
+          <details className="mt-4 rounded-xl border border-border bg-surface">
+            <summary className="flex cursor-pointer list-none items-center justify-between px-3.5 py-3 text-[12px] font-medium text-text">
+              <span className="flex items-center gap-2">
+                <Icon name="terminal" className="h-3.5 w-3.5 text-text-faint" />
+                技术详情
+              </span>
+              <Icon name="chevron-down" className="h-3.5 w-3.5 text-text-faint" />
+            </summary>
+            <div className="border-t border-border px-3.5 py-3 text-[11px]">
+              <dl className="grid gap-x-4 gap-y-2 sm:grid-cols-[8rem_1fr]">
+                <dt className="text-text-faint">队列任务</dt>
+                <dd className="break-all font-mono text-text">{task.queue_job_id || '—'}</dd>
+                <dt className="text-text-faint">交付记录</dt>
+                <dd className="break-all font-mono text-text">{task.delivery_id || '—'}</dd>
+                <dt className="text-text-faint">内部说明</dt>
+                <dd className="break-words text-text">{task.reason || '—'}</dd>
+                <dt className="text-text-faint">Worker</dt>
+                <dd className="break-all font-mono text-text">
+                  {recovery?.worker_id || '—'}
                 </dd>
-                <dt className="text-text-muted">模型</dt>
-                <dd>{modelName || '—'}</dd>
-                <dt className="text-text-muted">模型成本</dt>
-                <dd>
-                  {formatMoney(summary.cost?.cost_usd)}
-                  {summary.cost?.api_calls != null ? ` · ${summary.cost.api_calls} 次调用` : ''}
+                <dt className="text-text-faint">租约到期</dt>
+                <dd className="text-text">
+                  {recovery?.lease_expires_at
+                    ? formatDateTime(recovery.lease_expires_at)
+                    : '—'}
                 </dd>
-                <dt className="text-text-muted">测试结果</dt>
-                <dd>{summary.test?.status || '—'}</dd>
+                <dt className="text-text-faint">最后心跳</dt>
+                <dd className="text-text">
+                  {recovery?.last_heartbeat_at
+                    ? formatDateTime(recovery.last_heartbeat_at)
+                    : '—'}
+                </dd>
               </dl>
-            ) : (
-              <p className="mt-3 text-sm text-text-muted">暂无运行摘要。</p>
-            )}
-          </section>
+              {parsedResult.raw ? (
+                <pre className="mt-3 max-h-80 overflow-auto whitespace-pre-wrap break-all rounded bg-surface-hover p-2.5 font-mono text-[10px] leading-4 text-text-muted">
+                  {parsedResult.raw}
+                </pre>
+              ) : null}
+            </div>
+          </details>
+        </main>
 
-          <section>
-            <h3 className="text-xs font-semibold uppercase tracking-[0.12em] text-text-muted">
-              运行环境
-            </h3>
-            <dl className="mt-3 grid gap-x-6 gap-y-3 text-sm sm:grid-cols-[9rem_1fr]">
-              <dt className="text-text-muted">Worker</dt>
-              <dd className="break-all font-mono text-xs">{recovery?.worker_id || '—'}</dd>
-              <dt className="text-text-muted">队列状态</dt>
-              <dd>{recovery?.queue_status || '—'}</dd>
-              <dt className="text-text-muted">租约到期</dt>
-              <dd>{recovery?.lease_expires_at ? formatDateTime(recovery.lease_expires_at) : '—'}</dd>
-              <dt className="text-text-muted">最后心跳</dt>
-              <dd>{recovery?.last_heartbeat_at ? formatDateTime(recovery.last_heartbeat_at) : '—'}</dd>
-              <dt className="text-text-muted">开始时间</dt>
-              <dd>{recovery?.started_at ? formatDateTime(recovery.started_at) : '—'}</dd>
-              <dt className="text-text-muted">异常标记</dt>
-              <dd>
-                {recovery?.stale_lease ? '租约过期' : ''}
-                {recovery?.stale_lease && recovery?.orphan_running ? ' · ' : ''}
-                {recovery?.orphan_running ? '运行中但无心跳' : ''}
-                {!recovery?.stale_lease && !recovery?.orphan_running ? '—' : ''}
-              </dd>
-              <dt className="text-text-muted">Actions 运行</dt>
-              <dd className="break-all">
-                {task.github_run_id ? `#${task.github_run_id} · ` : ''}
-                {task.github_run_url ? (
-                  <a
-                    href={task.github_run_url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-primary hover:underline"
-                  >
-                    打开 GitHub Actions
-                  </a>
-                ) : (
-                  '—'
-                )}
-              </dd>
-            </dl>
-          </section>
-
-          {parsedResult.raw ? (
-            <section>
-              <h3 className="text-xs font-semibold uppercase tracking-[0.12em] text-text-muted">
-                原始 AI 结果
-              </h3>
-              <pre className="mt-3 max-h-96 overflow-auto whitespace-pre-wrap break-all rounded-xl bg-bg p-3.5 font-mono text-xs leading-5 text-text-muted">
-                {parsedResult.raw}
-              </pre>
-            </section>
-          ) : null}
-        </div>
-      </details>
+        <aside className="border-t border-border bg-sidebar/50 px-4 py-4 lg:border-l lg:border-t-0">
+          <div className="flex items-center justify-between">
+            <h2 className="text-[12px] font-semibold text-text">属性</h2>
+            <HeaderButton title="刷新" onClick={() => void load(true)}>
+              {refreshing ? (
+                <Spinner className="h-3 w-3" />
+              ) : (
+                <Icon name="refresh" className="h-3 w-3" />
+              )}
+            </HeaderButton>
+          </div>
+          <div className="mt-2 divide-y divide-border/70">
+            <PropRow label="状态">
+              <StatusDot status={task.status} />
+            </PropRow>
+            <PropRow label="仓库">
+              <span className="inline-flex min-w-0 items-center gap-1.5">
+                <Icon name="repo" className="h-3.5 w-3.5 shrink-0 text-text-faint" />
+                <span className="truncate">{task.repository || '—'}</span>
+              </span>
+            </PropRow>
+            <PropRow label="模式">
+              <span className="inline-flex items-center gap-1.5">
+                <Icon name={mode.icon} className="h-3.5 w-3.5 text-text-faint" />
+                {mode.label}
+              </span>
+            </PropRow>
+            <PropRow label="Issue">
+              {issue || (task.issue_title ? task.issue_title : '—')}
+            </PropRow>
+            <PropRow label="尝试">
+              {task.attempts} / {task.max_attempts}
+            </PropRow>
+            <PropRow label="成本">
+              {formatMoney(summary?.cost?.cost_usd)}
+            </PropRow>
+            <PropRow label="模型">{modelName || '—'}</PropRow>
+            <PropRow label="测试">{summary?.test?.status || '—'}</PropRow>
+            <PropRow label="Agent">
+              {summary?.agent_status || '—'}
+              {summary?.exit_status ? ` (${summary.exit_status})` : ''}
+            </PropRow>
+            <PropRow label="创建">{formatDateTime(task.created_at)}</PropRow>
+            <PropRow label="更新">{formatDateTime(task.updated_at)}</PropRow>
+            <PropRow label="任务 ID">
+              <span className="flex min-w-0 items-center gap-1">
+                <code className="break-all text-[10px]">{task.id}</code>
+                <button
+                  type="button"
+                  aria-label="复制任务编号"
+                  onClick={() => void copyTaskId()}
+                  className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-text-faint hover:bg-surface-hover hover:text-text"
+                >
+                  <Icon name={copied ? 'check' : 'copy'} className="h-3 w-3" />
+                </button>
+              </span>
+            </PropRow>
+            {task.github_run_url ? (
+              <PropRow label="Actions">
+                <a
+                  href={task.github_run_url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 text-primary hover:underline"
+                >
+                  <Icon name="external" className="h-3 w-3" />
+                  打开运行
+                </a>
+              </PropRow>
+            ) : null}
+            {task.delivery_id ? (
+              <PropRow label="交付">
+                <span className="break-all font-mono text-[10px]">
+                  {task.delivery_id}
+                </span>
+              </PropRow>
+            ) : null}
+          </div>
+        </aside>
+      </div>
 
       <ConfirmDialog
         open={cancelConfirmOpen}
@@ -838,28 +904,6 @@ export function TaskDetailPage() {
       >
         确定取消这个任务吗？取消后可以再重新提交，已经生成的结果不会丢失。
       </ConfirmDialog>
-    </div>
-  )
-}
-
-function TaskDetailSkeleton() {
-  return (
-    <div className="mx-auto w-full max-w-[1040px] px-4 pb-28 pt-5 sm:px-6 sm:pt-7 lg:px-8 lg:pb-12">
-      <Skeleton className="h-5 w-24" />
-      <div className="mt-5 space-y-3">
-        <Skeleton className="h-6 w-36" />
-        <Skeleton className="h-9 w-3/4 max-w-lg" />
-        <Skeleton className="h-5 w-64" />
-      </div>
-      <div className={`${cardClass} mt-7 p-6`}>
-        <Skeleton className="h-5 w-28" />
-        <div className="mt-5 space-y-3">
-          <Skeleton className="h-4 w-full" />
-          <Skeleton className="h-4 w-11/12" />
-          <Skeleton className="h-4 w-3/4" />
-        </div>
-      </div>
-
     </div>
   )
 }

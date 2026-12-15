@@ -1,38 +1,20 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Icon, type IconName } from '../components/common/Icon'
-import {
-  buttonClass,
-  cardClass,
-  Notice,
-  Skeleton,
-} from '../components/common/ui'
-import { TaskCard } from '../components/tasks/TaskCard'
-import { TaskStatusPill } from '../components/tasks/TaskStatusPill'
+import { Icon } from '../components/common/Icon'
+import { PageHeader, HeaderButton } from '../components/shell/PageHeader'
+import { useWorkspace } from '../components/shell/WorkspaceContext'
 import { useNewTask } from '../components/tasks/NewTaskContext'
 import { useAuth } from '../lib/auth'
-import { friendlyError } from '../lib/errors'
 import {
-  fetchBoundRepos,
-  fetchOverview,
-  getModelSettings,
-  listTasks,
-} from '../lib/platformApi'
-import {
+  displayIssueRef,
   displayTaskTitle,
   formatRelativeTime,
   isTaskActiveStatus,
   isTaskDoneStatus,
-  isTaskFailedStatus,
   modeMeta,
   needsAttention,
+  taskStatusMeta,
 } from '../lib/taskCopy'
-import type {
-  BoundRepository,
-  ModelSettings,
-  PlatformOverview,
-  PlatformTask,
-} from '../types/platform'
+import type { PlatformTask } from '../types/platform'
 
 function getGreeting(): string {
   const hour = new Date().getHours()
@@ -42,468 +24,411 @@ function getGreeting(): string {
   return '晚上好'
 }
 
-export function HomePage() {
-  const { me } = useAuth()
-  const { openNewTask } = useNewTask()
-  const [overview, setOverview] = useState<PlatformOverview | null>(null)
-  const [tasks, setTasks] = useState<PlatformTask[]>([])
-  const [repositories, setRepositories] = useState<BoundRepository[] | null>(null)
-  const [modelSettings, setModelSettings] = useState<ModelSettings | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
-
-  const load = useCallback(async () => {
-    setLoading(true)
-    setError(null)
-
-    const [overviewResult, tasksResult, reposResult, modelResult] = await Promise.allSettled([
-      fetchOverview(),
-      listTasks({ limit: 20 }),
-      fetchBoundRepos(),
-      getModelSettings(),
-    ])
-
-    if (overviewResult.status === 'fulfilled') {
-      setOverview(overviewResult.value)
-    } else {
-      setOverview(null)
-    }
-
-    if (tasksResult.status === 'fulfilled') {
-      setTasks(tasksResult.value)
-    } else {
-      setTasks([])
-    }
-
-    setRepositories(
-      reposResult.status === 'fulfilled' ? reposResult.value : null,
-    )
-    setModelSettings(
-      modelResult.status === 'fulfilled' ? modelResult.value : null,
-    )
-
-    if (overviewResult.status === 'rejected' && tasksResult.status === 'rejected') {
-      const reason =
-        overviewResult.status === 'rejected'
-          ? overviewResult.reason
-          : tasksResult.status === 'rejected'
-            ? tasksResult.reason
-            : null
-      setError(friendlyError(reason))
-    }
-
-    setLoading(false)
-  }, [])
-
-  useEffect(() => {
-    void load()
-  }, [load])
-
-  const repoCount = repositories?.length ?? me?.repositories.length ?? 0
-  const enabledRepoCount =
-    repositories?.filter((repo) => repo.enabled).length ??
-    me?.repositories.filter((repo) => repo.enabled).length ??
-    0
-  const aiReady = Boolean(
-    modelSettings?.api_key_set && (modelSettings.model || modelSettings.provider),
-  )
-
-  const activeTasks = useMemo(
-    () =>
-      [...tasks]
-        .filter((task) => isTaskActiveStatus(task.status))
-        .sort(
-          (a, b) =>
-            new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime(),
-        )
-        .slice(0, 4),
-    [tasks],
-  )
-
-  const recentResults = useMemo(
-    () =>
-      [...tasks]
-        .filter(
-          (task) =>
-            isTaskDoneStatus(task.status) || isTaskFailedStatus(task.status),
-        )
-        .sort(
-          (a, b) =>
-            new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime(),
-        )
-        .slice(0, 4),
-    [tasks],
-  )
-
-  const attentionCount = useMemo(() => {
-    if (overview) return overview.tasks.failed
-    return tasks.filter(needsAttention).length
-  }, [overview, tasks])
-
-  const activeTaskCount = overview?.health.active_tasks ?? activeTasks.length
-  const executingCount =
-    overview?.tasks.running ??
-    tasks.filter((task) =>
-      ['running', 'retrying'].includes(task.status.toLowerCase()),
-    ).length
-  const userName = me?.user?.name || me?.user?.login || ''
-  const greeting = getGreeting()
-
-  return (
-    <div className="mx-auto w-full max-w-6xl px-4 pb-28 pt-6 sm:px-6 sm:pb-10 sm:pt-10 lg:px-10">
-      <section className="relative overflow-hidden rounded-3xl border border-primary/10 bg-gradient-to-br from-white via-white to-primary/[0.06] px-5 py-7 shadow-[0_1px_3px_rgba(16,24,40,0.04)] sm:px-8 sm:py-9">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -right-14 -top-20 h-60 w-60 rounded-full bg-primary/[0.07] blur-2xl"
-        />
-        <div className="relative flex flex-col gap-7 lg:flex-row lg:items-end lg:justify-between">
-          <div className="min-w-0">
-            <div className="inline-flex items-center gap-2 rounded-full border border-primary/15 bg-primary/[0.06] px-3 py-1.5 text-xs font-medium text-primary">
-              <Icon name="sparkles" className="h-3.5 w-3.5" />
-              AI 工作台
-            </div>
-            <p className="mt-5 text-sm font-medium text-text-muted">
-              {greeting}
-              {userName ? `，${userName}` : ''}
-            </p>
-            <h1 className="mt-1 text-3xl font-semibold tracking-[-0.03em] text-text sm:text-4xl">
-              今天想让 AI 做什么？
-            </h1>
-            <p className="mt-3 max-w-2xl text-sm leading-6 text-text-muted sm:text-[15px]">
-              用日常语言描述问题和期望结果。AI 会阅读仓库、处理任务，并在完成后把结果带回来。
-            </p>
-          </div>
-          <div className="flex shrink-0 flex-col gap-2 sm:flex-row">
-            <button
-              type="button"
-              className={buttonClass('primary', 'lg')}
-              onClick={() => openNewTask()}
-            >
-              <Icon name="plus" className="h-4 w-4" />
-              新建任务
-            </button>
-            <Link to="/tasks" className={buttonClass('secondary', 'lg')}>
-              查看全部任务
-              <Icon name="arrow-right" className="h-4 w-4" />
-            </Link>
-          </div>
-        </div>
-      </section>
-
-      {error ? (
-        <div className="mt-5">
-          <Notice
-            tone="danger"
-            title="暂时无法加载工作区概况"
-            action={
-              <button
-                type="button"
-                className={buttonClass('secondary', 'sm')}
-                onClick={() => void load()}
-              >
-                重试
-              </button>
-            }
-          >
-            {error}
-          </Notice>
-        </div>
-      ) : null}
-
-      <section className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {loading ? (
-          Array.from({ length: 4 }).map((_, index) => (
-            <Skeleton key={index} className="h-[104px] rounded-2xl" />
-          ))
-        ) : (
-          <>
-            <SummaryCard
-              icon="repo"
-              label="已连接仓库"
-              value={String(repoCount)}
-              hint={
-                repoCount === 0
-                  ? '连接后即可开始'
-                  : `${enabledRepoCount} 个正在自动处理`
-              }
-              to="/repositories"
-            />
-            <SummaryCard
-              icon="sparkles"
-              label="AI 配置"
-              value={aiReady ? '已就绪' : modelSettings ? '待完善' : '待检查'}
-              hint={
-                aiReady
-                  ? modelSettings?.model || modelSettings?.provider || '可以开始处理任务'
-                  : '配置模型与 API Key'
-              }
-              to="/settings"
-            />
-            <SummaryCard
-              icon="clock"
-              label="进行中"
-              value={String(activeTaskCount)}
-              hint={
-                activeTaskCount > 0
-                  ? executingCount > 0
-                    ? 'AI 正在后台处理'
-                    : '任务已排队，等待开始'
-                  : '当前没有进行中的任务'
-              }
-              to="/tasks"
-            />
-            <SummaryCard
-              icon="alert"
-              label="需要关注"
-              value={String(attentionCount)}
-              hint={attentionCount > 0 ? '有任务需要处理或重试' : '暂时一切正常'}
-              to="/tasks"
-              tone={attentionCount > 0 ? 'warning' : 'default'}
-            />
-          </>
-        )}
-      </section>
-
-      {!loading && (repoCount === 0 || !aiReady) ? (
-        <section className="mt-6 grid gap-3 md:grid-cols-2">
-          {repoCount === 0 ? (
-            <SetupCard
-              icon="repo"
-              title="先连接一个仓库"
-              description="AI 需要读取代码，才能定位问题并给出可用的结果。"
-              actionLabel="连接仓库"
-              to="/repositories"
-            />
-          ) : null}
-          {!aiReady ? (
-            <SetupCard
-              icon="key"
-              title="配置 AI"
-              description="选择模型并填写 API Key，保存后即可开始处理任务。"
-              actionLabel="去配置"
-              to="/settings"
-            />
-          ) : null}
-        </section>
-      ) : null}
-
-      <div className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(320px,0.85fr)]">
-        <section className="min-w-0">
-          <SectionTitle
-            title="进行中的任务"
-            description="AI 会在后台持续处理，你可以放心离开这个页面。"
-            action={
-              <Link
-                to="/tasks"
-                className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
-              >
-                全部任务
-                <Icon name="chevron-right" className="h-3.5 w-3.5" />
-              </Link>
-            }
-          />
-          <div className="mt-3 space-y-3">
-            {loading ? (
-              <>
-                <Skeleton className="h-[112px] rounded-2xl" />
-                <Skeleton className="h-[112px] rounded-2xl" />
-              </>
-            ) : activeTasks.length > 0 ? (
-              activeTasks.map((task) => (
-                <TaskCard key={task.id} task={task} compact />
-              ))
-            ) : (
-              <div className={`${cardClass} px-5 py-8 text-center`}>
-                <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-2xl bg-primary/[0.08] text-primary">
-                  <Icon name="sparkles" className="h-5 w-5" />
-                </div>
-                <h3 className="mt-3 text-sm font-semibold text-text">
-                  现在没有进行中的任务
-                </h3>
-                <p className="mx-auto mt-1 max-w-sm text-sm leading-6 text-text-muted">
-                  从一个明确的小问题开始，通常最容易得到好结果。
-                </p>
-                <button
-                  type="button"
-                  className={buttonClass('soft', 'md', 'mt-4')}
-                  onClick={() => openNewTask()}
-                >
-                  <Icon name="plus" className="h-4 w-4" />
-                  新建任务
-                </button>
-              </div>
-            )}
-          </div>
-        </section>
-
-        <section className="min-w-0">
-          <SectionTitle
-            title="最近结果"
-            description="最近完成或需要你处理的任务。"
-          />
-          <div className={`${cardClass} mt-3 overflow-hidden`}>
-            {loading ? (
-              <div className="space-y-1 p-3">
-                <Skeleton className="h-[72px] rounded-xl" />
-                <Skeleton className="h-[72px] rounded-xl" />
-                <Skeleton className="h-[72px] rounded-xl" />
-              </div>
-            ) : recentResults.length > 0 ? (
-              <ul className="divide-y divide-border">
-                {recentResults.map((task) => (
-                  <ResultRow key={task.id} task={task} />
-                ))}
-              </ul>
-            ) : (
-              <div className="px-5 py-9 text-center">
-                <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-surface-hover text-text-muted">
-                  <Icon name="inbox" className="h-5 w-5" />
-                </div>
-                <h3 className="mt-3 text-sm font-semibold text-text">还没有结果</h3>
-                <p className="mt-1 text-sm leading-6 text-text-muted">
-                  任务完成后，摘要、链接和改动文件会显示在这里。
-                </p>
-              </div>
-            )}
-          </div>
-        </section>
-      </div>
-    </div>
-  )
+function money(value: number | null | undefined): string {
+  if (value == null || !Number.isFinite(value)) return '$0'
+  if (value === 0) return '$0'
+  return `$${value.toFixed(value < 0.01 ? 4 : 2)}`
 }
 
-function SummaryCard({
+function KpiCard({
   icon,
   label,
   value,
   hint,
   to,
-  tone = 'default',
+  tone = 'text-text-faint',
 }: {
-  icon: IconName
+  icon: 'clock' | 'inbox' | 'repo' | 'dollar'
   label: string
   value: string
   hint: string
   to: string
-  tone?: 'default' | 'warning'
+  tone?: string
 }) {
   return (
     <Link
       to={to}
-      className={`${cardClass} group flex min-w-0 flex-col p-4 transition hover:-translate-y-0.5 hover:border-primary/25 hover:shadow-md sm:p-5`}
+      className="group rounded-xl border border-border bg-surface p-3.5 transition hover:border-border-strong hover:bg-surface-hover/40"
     >
-      <div className="flex items-center justify-between gap-3">
-        <span
-          className={`flex h-9 w-9 items-center justify-center rounded-xl ${
-            tone === 'warning'
-              ? 'bg-warning/10 text-warning'
-              : 'bg-primary/[0.08] text-primary'
-          }`}
-        >
-          <Icon name={icon} className="h-4.5 w-4.5" />
-        </span>
-        <Icon
-          name="chevron-right"
-          className="h-4 w-4 text-text-muted/40 transition group-hover:translate-x-0.5 group-hover:text-primary"
-        />
+      <div className="flex items-center justify-between">
+        <span className="text-[12px] font-medium text-text-muted">{label}</span>
+        <Icon name={icon} className={`h-4 w-4 ${tone}`} />
       </div>
-      <div className="mt-3 min-w-0">
-        <div className="text-xs font-medium text-text-muted">{label}</div>
-        <div className="mt-0.5 truncate text-xl font-semibold tracking-tight text-text">
-          {value}
-        </div>
-        <div className="mt-1 truncate text-xs text-text-muted">{hint}</div>
+      <div className="mt-3 text-[24px] font-semibold leading-none tracking-tight text-text">
+        {value}
       </div>
+      <div className="mt-2 truncate text-[11px] text-text-faint">{hint}</div>
     </Link>
   )
 }
 
-function SetupCard({
-  icon,
-  title,
-  description,
-  actionLabel,
-  to,
-}: {
-  icon: IconName
-  title: string
-  description: string
-  actionLabel: string
-  to: string
-}) {
-  return (
-    <div className={`${cardClass} flex items-start gap-4 p-5`}>
-      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/[0.08] text-primary">
-        <Icon name={icon} className="h-5 w-5" />
-      </div>
-      <div className="min-w-0 flex-1">
-        <h2 className="text-sm font-semibold text-text">{title}</h2>
-        <p className="mt-1 text-sm leading-6 text-text-muted">{description}</p>
-        <Link
-          to={to}
-          className="mt-2 inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
-        >
-          {actionLabel}
-          <Icon name="arrow-right" className="h-3.5 w-3.5" />
-        </Link>
-      </div>
-    </div>
-  )
-}
-
-function SectionTitle({
-  title,
-  description,
-  action,
-}: {
-  title: string
-  description: string
-  action?: React.ReactNode
-}) {
-  return (
-    <div className="flex items-end justify-between gap-4">
-      <div className="min-w-0">
-        <h2 className="text-base font-semibold tracking-tight text-text">{title}</h2>
-        <p className="mt-1 text-sm text-text-muted">{description}</p>
-      </div>
-      {action ? <div className="shrink-0 pb-0.5">{action}</div> : null}
-    </div>
-  )
-}
-
-function ResultRow({ task }: { task: PlatformTask }) {
+function TaskRow({ task }: { task: PlatformTask }) {
+  const status = taskStatusMeta(task.status)
   const mode = modeMeta(task.mode)
+  const issue = displayIssueRef(task)
   return (
-    <li>
-      <Link
-        to={`/tasks/${encodeURIComponent(task.id)}`}
-        className="group flex items-start gap-3 px-4 py-3.5 transition hover:bg-surface-hover/60 sm:px-5"
-      >
-        <span
-          className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${mode.tone}`}
-        >
-          <Icon name={mode.icon} className="h-4 w-4" />
+    <Link
+      to={`/tasks/${task.id}`}
+      className="group flex items-center gap-3 rounded-lg px-2 py-2.5 transition hover:bg-surface-hover"
+    >
+      <span className={`h-2 w-2 shrink-0 rounded-full ${status.dot}`} />
+      <span className="w-14 shrink-0 text-[11px] tabular-nums text-text-faint">
+        {issue || task.id.slice(0, 6).toUpperCase()}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[13px] font-medium text-text">
+          {displayTaskTitle(task)}
         </span>
-        <span className="min-w-0 flex-1">
-          <span className="flex items-start justify-between gap-3">
-            <span className="line-clamp-2 text-sm font-medium leading-5 text-text group-hover:text-primary">
-              {displayTaskTitle(task)}
-            </span>
-            <TaskStatusPill status={task.status} className="shrink-0" />
-          </span>
-          <span className="mt-1.5 flex min-w-0 items-center gap-1.5 text-xs text-text-muted">
-            <span className="truncate">{task.repository || '未指定仓库'}</span>
-            <span aria-hidden="true">·</span>
-            <span className="shrink-0">
-              {formatRelativeTime(task.updated_at || task.created_at)}
-            </span>
-          </span>
+        <span className="mt-0.5 flex items-center gap-1.5 text-[11px] text-text-faint">
+          <Icon name="repo" className="h-3 w-3" />
+          <span className="truncate">{task.repository}</span>
+          <span>·</span>
+          <span>{mode.shortLabel}</span>
         </span>
-        <Icon
-          name="chevron-right"
-          className="mt-2 h-4 w-4 shrink-0 text-text-muted/40 transition group-hover:translate-x-0.5 group-hover:text-primary"
-        />
-      </Link>
-    </li>
+      </span>
+      <span className="hidden shrink-0 text-[11px] text-text-faint sm:block">
+        {formatRelativeTime(task.updated_at)}
+      </span>
+      <Icon
+        name="chevron-right"
+        className="h-3.5 w-3.5 shrink-0 text-transparent transition group-hover:text-text-faint"
+      />
+    </Link>
+  )
+}
+
+function Panel({
+  title,
+  action,
+  children,
+}: {
+  title: string
+  action?: React.ReactNode
+  children: React.ReactNode
+}) {
+  return (
+    <section className="rounded-xl border border-border bg-surface">
+      <div className="flex h-10 items-center justify-between border-b border-border px-3">
+        <h2 className="text-[12px] font-semibold text-text">{title}</h2>
+        {action}
+      </div>
+      {children}
+    </section>
+  )
+}
+
+export function HomePage() {
+  const { me } = useAuth()
+  const { openNewTask } = useNewTask()
+  const {
+    overview,
+    tasks,
+    repositories,
+    modelSettings,
+    loading,
+    refresh,
+    lastUpdated,
+  } = useWorkspace()
+
+  const activeTasks = tasks
+    .filter((task) => isTaskActiveStatus(task.status))
+    .sort(
+      (a, b) =>
+        new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime(),
+    )
+  const attention = tasks.filter(needsAttention)
+  const doneTasks = tasks
+    .filter((task) => isTaskDoneStatus(task.status))
+    .sort(
+      (a, b) =>
+        new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime(),
+    )
+    .slice(0, 4)
+  const userName = me?.user?.name || me?.user?.login || ''
+  const aiReady = Boolean(
+    modelSettings?.api_key_set && (modelSettings.model || modelSettings.provider),
+  )
+  const worker = overview?.health.worker
+  const workerLabel = !worker?.seen
+    ? '未连接'
+    : worker.alive
+      ? '运行中'
+      : worker.stale
+        ? '心跳超时'
+        : '已停止'
+  const health = [
+    {
+      label: 'AI 配置',
+      value: aiReady
+        ? (modelSettings?.model || '已就绪').split('/').pop() || '已就绪'
+        : '待配置',
+      ok: aiReady,
+      to: '/settings',
+    },
+    {
+      label: 'Worker',
+      value: workerLabel,
+      ok: Boolean(worker?.alive),
+      to: '/monitoring',
+    },
+    {
+      label: 'Webhook',
+      value: overview?.health.webhook?.alive ? '在线' : '未连接',
+      ok: Boolean(overview?.health.webhook?.alive),
+      to: '/monitoring',
+    },
+    {
+      label: 'Docker 沙箱',
+      value: overview?.health.sandbox?.docker_available ? '可用' : '未启用',
+      ok: Boolean(overview?.health.sandbox?.docker_available),
+      to: '/advanced',
+    },
+  ]
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <PageHeader
+        segments={[{ label: '工作区' }]}
+        leaf="工作台"
+        actions={
+          <>
+            <HeaderButton title="刷新数据" onClick={() => void refresh(true)}>
+              <Icon name="refresh" className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">刷新</span>
+            </HeaderButton>
+            <button
+              type="button"
+              onClick={() => openNewTask()}
+              className="inline-flex h-8 items-center gap-1.5 rounded-md bg-text px-3 text-[12px] font-medium text-white transition hover:bg-text/90"
+            >
+              <Icon name="plus" className="h-3.5 w-3.5" />
+              新建任务
+            </button>
+          </>
+        }
+      />
+
+      <div className="mx-auto w-full max-w-[1280px] px-4 py-5 sm:px-6 lg:px-8">
+        <div className="flex flex-col gap-1.5 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <p className="text-[12px] text-text-faint">
+              {getGreeting()}
+              {userName ? `，${userName}` : ''}
+            </p>
+            <h1 className="mt-1 text-[26px] font-semibold tracking-[-0.03em] text-text">
+              你的 AI 修复工作台
+            </h1>
+            <p className="mt-1.5 max-w-2xl text-[13px] leading-5 text-text-muted">
+              从 Issue 到 Draft PR，所有自动修复、运行记录和成本都集中在这里。
+            </p>
+          </div>
+          <div className="text-[11px] text-text-faint">
+            {lastUpdated
+              ? `更新于 ${new Date(lastUpdated).toLocaleTimeString('zh-CN', {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })}`
+              : loading
+                ? '正在加载…'
+                : ''}
+          </div>
+        </div>
+
+        <div className="mt-5 grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+          <KpiCard
+            icon="clock"
+            label="进行中"
+            value={String(activeTasks.length)}
+            hint={
+              activeTasks.length > 0
+                ? 'AI 正在后台处理，可关闭页面'
+                : '当前没有进行中的任务'
+            }
+            to="/tasks?filter=active"
+            tone="text-warning"
+          />
+          <KpiCard
+            icon="inbox"
+            label="需要处理"
+            value={String(attention.length)}
+            hint={attention.length > 0 ? '失败或可恢复的任务' : '一切正常'}
+            to="/inbox"
+            tone="text-danger"
+          />
+          <KpiCard
+            icon="repo"
+            label="已连接仓库"
+            value={String(repositories.length)}
+            hint={`${repositories.filter((repo) => repo.enabled).length} 个已启用自动修复`}
+            to="/repositories"
+            tone="text-text-faint"
+          />
+          <KpiCard
+            icon="dollar"
+            label="今日成本"
+            value={money(overview?.costs.today_usd ?? 0)}
+            hint={
+              overview?.costs.daily_cost_limit
+                ? `预算上限 ${money(overview.costs.daily_cost_limit)}`
+                : '未设置每日预算'
+            }
+            to="/usage"
+            tone="text-success"
+          />
+        </div>
+
+        <div className="mt-4 grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
+          <div className="space-y-4">
+            <Panel
+              title={`进行中的任务${activeTasks.length ? ` · ${activeTasks.length}` : ''}`}
+              action={
+                <Link
+                  to="/tasks?filter=active"
+                  className="text-[11px] text-text-faint transition hover:text-text"
+                >
+                  查看全部
+                </Link>
+              }
+            >
+              {loading && tasks.length === 0 ? (
+                <div className="space-y-1 p-2">
+                  {Array.from({ length: 3 }).map((_, index) => (
+                    <div
+                      key={index}
+                      className="h-11 animate-pulse rounded-lg bg-surface-hover"
+                    />
+                  ))}
+                </div>
+              ) : activeTasks.length > 0 ? (
+                <div className="p-1.5">
+                  {activeTasks.slice(0, 6).map((task) => (
+                    <TaskRow key={task.id} task={task} />
+                  ))}
+                </div>
+              ) : (
+                <div className="flex flex-col items-center justify-center px-4 py-10 text-center">
+                  <div className="flex h-9 w-9 items-center justify-center rounded-full bg-surface-hover text-text-faint">
+                    <Icon name="sparkles" className="h-4 w-4" />
+                  </div>
+                  <p className="mt-3 text-[13px] font-medium text-text">
+                    还没有进行中的任务
+                  </p>
+                  <p className="mt-1 text-[12px] text-text-faint">
+                    描述一个问题，AI 会阅读仓库并生成修复。
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => openNewTask()}
+                    className="mt-3 inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-surface px-3 text-[12px] font-medium text-text transition hover:bg-surface-hover"
+                  >
+                    <Icon name="plus" className="h-3.5 w-3.5" />
+                    新建任务
+                  </button>
+                </div>
+              )}
+            </Panel>
+
+            <Panel
+              title="最近完成"
+              action={
+                <Link
+                  to="/tasks?filter=done"
+                  className="text-[11px] text-text-faint transition hover:text-text"
+                >
+                  查看全部
+                </Link>
+              }
+            >
+              {doneTasks.length > 0 ? (
+                <div className="p-1.5">
+                  {doneTasks.map((task) => (
+                    <TaskRow key={task.id} task={task} />
+                  ))}
+                </div>
+              ) : (
+                <div className="px-4 py-8 text-center text-[12px] text-text-faint">
+                  完成的任务会出现在这里。
+                </div>
+              )}
+            </Panel>
+          </div>
+
+          <div className="space-y-4">
+            <Panel title="工作区状态">
+              <div className="divide-y divide-border">
+                {health.map((item) => (
+                  <Link
+                    key={item.label}
+                    to={item.to}
+                    className="flex h-10 items-center gap-2 px-3 transition hover:bg-surface-hover"
+                  >
+                    <span
+                      className={`h-1.5 w-1.5 rounded-full ${item.ok ? 'bg-success' : 'bg-text-faint/50'}`}
+                    />
+                    <span className="flex-1 text-[12px] text-text-muted">
+                      {item.label}
+                    </span>
+                    <span className="max-w-[150px] truncate text-[12px] font-medium text-text">
+                      {item.value}
+                    </span>
+                  </Link>
+                ))}
+              </div>
+            </Panel>
+
+            <Panel
+              title="仓库"
+              action={
+                <Link
+                  to="/repositories"
+                  className="text-[11px] text-text-faint transition hover:text-text"
+                >
+                  管理
+                </Link>
+              }
+            >
+              {repositories.length > 0 ? (
+                <div className="divide-y divide-border">
+                  {repositories.slice(0, 5).map((repo) => {
+                    const repoActive = tasks.filter(
+                      (task) =>
+                        task.repository === repo.full_name &&
+                        isTaskActiveStatus(task.status),
+                    ).length
+                    return (
+                      <Link
+                        key={repo.full_name}
+                        to={`/tasks?repo=${encodeURIComponent(repo.full_name)}`}
+                        className="flex h-10 items-center gap-2 px-3 transition hover:bg-surface-hover"
+                      >
+                        <span
+                          className={`h-1.5 w-1.5 rounded-full ${repo.enabled ? 'bg-success' : 'bg-text-faint/50'}`}
+                        />
+                        <span className="min-w-0 flex-1 truncate text-[12px] text-text">
+                          {repo.full_name}
+                        </span>
+                        <span className="text-[10px] tabular-nums text-text-faint">
+                          {repoActive > 0 ? `${repoActive} 进行中` : ''}
+                        </span>
+                      </Link>
+                    )
+                  })}
+                </div>
+              ) : (
+                <div className="px-4 py-8 text-center text-[12px] text-text-faint">
+                  还没有连接仓库。
+                  <Link
+                    to="/onboarding"
+                    className="ml-1 text-text underline-offset-2 hover:underline"
+                  >
+                    去连接
+                  </Link>
+                </div>
+              )}
+            </Panel>
+          </div>
+        </div>
+      </div>
+    </div>
   )
 }
