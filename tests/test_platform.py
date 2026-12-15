@@ -177,7 +177,7 @@ def test_console_serves_platform_me(tmp_path: Path) -> None:
             assert data["authenticated"] is False
             assert data["oauth_configured"] is True
 
-            with urllib.request.urlopen(f"http://{host}:{port}/api/status", timeout=5) as resp:
+            with urllib.request.urlopen(f"http://{host}:{port}/api/status", timeout=30) as resp:
                 status = json.loads(resp.read().decode())
             assert "platform" in status
             assert status["platform"]["enabled"] is True

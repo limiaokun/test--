@@ -138,12 +138,22 @@ def build_cli_command(
     return CliInvocation(argv=argv, display=display, stdin_text=stdin_text)
 
 
-def _backend_env(config: object) -> dict[str, str]:
+def _backend_env(
+    config: object,
+    *,
+    spec: object | None = None,
+    mode_key: str = "fix",
+) -> dict[str, str]:
     env = sanitized_env()
     for key in getattr(config, "backend_env_allowlist", None) or []:
         value = os.environ.get(str(key))
         if value:
             env[str(key)] = value
+    pairs = ()
+    if spec is not None:
+        pairs = getattr(spec, "fix_env" if mode_key == "fix" else "readonly_env", ())
+    for key, value in pairs:
+        env[str(key)] = str(value)
     return env
 
 
@@ -165,7 +175,11 @@ def run_cli_backend(
         completed = subprocess.run(
             argv,
             cwd=repo_dir,
-            env=_backend_env(context.config),
+            env=_backend_env(
+                context.config,
+                spec=SPEC_BY_ID.get(backend_id),
+                mode_key=_mode_key(context.mode),
+            ),
             text=True,
             encoding="utf-8",
             errors="replace",

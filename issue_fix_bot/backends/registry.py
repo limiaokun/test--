@@ -30,6 +30,8 @@ class CliSpec:
     auth_args: tuple[str, ...] = ()
     auth_env_keys: tuple[str, ...] = ()
     auth_hint: str | None = None
+    fix_env: tuple[tuple[str, str], ...] = ()
+    readonly_env: tuple[tuple[str, str], ...] = ()
 
 
 # Defaults are intentionally conservative and easy to override per repository
@@ -95,18 +97,8 @@ CLI_SPECS: tuple[CliSpec, ...] = (
         label="DeepSeek Harness",
         executable="dsh",
         version_args=("--version",),
-        fix_args=(
-            "--profile",
-            "headless",
-            "--permission-mode",
-            "workspace-write",
-        ),
-        readonly_args=(
-            "--profile",
-            "headless",
-            "--permission-mode",
-            "read-only",
-        ),
+        fix_args=("--profile", "headless"),
+        readonly_args=("--profile", "headless"),
         notes=(
             "使用 DSH headless；提示词经 stdin 传入，需要 DEEPSEEK_API_KEY "
             "或 DSH 已保存的凭证"
@@ -115,6 +107,8 @@ CLI_SPECS: tuple[CliSpec, ...] = (
         capabilities=("repo_read", "patch", "test"),
         auth_env_keys=("DEEPSEEK_API_KEY",),
         auth_hint="设置 DEEPSEEK_API_KEY 或在 DSH 中保存凭证",
+        fix_env=(("DSH_PERMISSION_MODE", "workspace-write"),),
+        readonly_env=(("DSH_PERMISSION_MODE", "read-only"),),
     ),
 )
 

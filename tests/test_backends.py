@@ -27,7 +27,7 @@ if "--version" in sys.argv:
     print("2.1.0 (fake)")
     raise SystemExit(0)
 if len(sys.argv) > 1 and sys.argv[1] in {"auth", "login", "status"}:
-    print('{"loggedIn": true, "authMethod": "test"}')
+    print(__AUTH_OUTPUT__)
     raise SystemExit(0)
 
 prompt = sys.stdin.read() if not sys.stdin.isatty() else ""
@@ -41,12 +41,17 @@ raise SystemExit(0)
 """
 
 
-def _write_fake_cli(tmp_path: Path, name: str = "claude") -> Path:
+def _write_fake_cli(
+    tmp_path: Path,
+    name: str = "claude",
+    auth_output: str = '{"loggedIn": true, "authMethod": "test"}',
+) -> Path:
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
+    source = _FAKE_CLI.replace("__AUTH_OUTPUT__", repr(auth_output))
     if os.name == "nt":
         wrapper = bin_dir / f"{name}.py"
-        wrapper.write_text(_FAKE_CLI, encoding="utf-8")
+        wrapper.write_text(source, encoding="utf-8")
         launcher = bin_dir / f"{name}.cmd"
         launcher.write_text(
             f'@echo off\r\n"{sys.executable}" "%~dp0{name}.py" %*\r\n',
@@ -54,7 +59,7 @@ def _write_fake_cli(tmp_path: Path, name: str = "claude") -> Path:
         )
     else:
         script = bin_dir / name
-        script.write_text(f"#!{sys.executable}\n{_FAKE_CLI}", encoding="utf-8")
+        script.write_text(f"#!{sys.executable}\n{source}", encoding="utf-8")
         script.chmod(script.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
     return bin_dir
 
@@ -313,24 +318,24 @@ def test_deepseek_harness_command_uses_headless_and_stdin(
     )
     assert "--profile" in invocation.argv
     assert "headless" in invocation.argv
+    assert "--permission-mode" not in invocation.argv
     assert invocation.stdin_text == "create hello"
+    from issue_fix_bot.backends.cli_runner import _backend_env
+    from issue_fix_bot.backends.registry import SPEC_BY_ID
+
+    env = _backend_env(
+        context.config,
+        spec=SPEC_BY_ID["deepseek-harness"],
+        mode_key="readonly",
+    )
+    assert env["DSH_PERMISSION_MODE"] == "read-only"
     clear_runtime_cache()
 
 
 def test_detect_runtimes_reports_not_logged_in(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    codex = bin_dir / "codex"
-    codex.write_text(
-        "#!/bin/sh\n"
-        'if [ "$1" = "--version" ]; then echo "0.1.0 (fake)"; exit 0; fi\n'
-        'if [ "$1" = "login" ]; then echo "Not logged in"; exit 1; fi\n'
-        "exit 0\n",
-        encoding="utf-8",
-    )
-    codex.chmod(codex.stat().st_mode | stat.S_IXUSR)
+    bin_dir = _write_fake_cli(tmp_path, name="codex", auth_output="Not logged in")
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     clear_runtime_cache()
     runtimes = detect_runtimes(env={"PATH": str(bin_dir)}, use_cache=False)

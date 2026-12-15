@@ -61,6 +61,10 @@ agent_backend: claude-code
 | Cursor Agent | `cursor-agent status` | `cursor-agent login`；或设置 `CURSOR_API_KEY` |
 | DeepSeek Harness | 检查 `DEEPSEEK_API_KEY` | 在启动环境设置 `DEEPSEEK_API_KEY`，或在 DSH 的 Models 设置中保存 |
 
+DeepSeek Harness 0.2.x 的 headless 不认 `--permission-mode` 参数；适配器改用
+`DSH_PERMISSION_MODE` 环境变量（fix=`workspace-write`，explain/review=`read-only`），
+兼容不支持该 flag 的版本。
+
 如果凭证通过环境变量提供，还必须把它加入 `backend_env_allowlist`，否则平台的安全环境
 清洗会移除它：
 

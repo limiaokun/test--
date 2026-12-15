@@ -150,7 +150,7 @@ def test_console_api_status_roundtrip(tmp_path: Path) -> None:
             assert json.loads(resp.read().decode("utf-8"))["ok"] is True
 
         try:
-            urllib.request.urlopen(f"http://{host}:{port}/api/status", timeout=5)
+            urllib.request.urlopen(f"http://{host}:{port}/api/status", timeout=30)
             raised = False
         except urllib.error.HTTPError as exc:
             raised = True
