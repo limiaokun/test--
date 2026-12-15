@@ -28,6 +28,8 @@ class BotConfig(BaseModel):
     backend_command: str | None = None
     backend_args: list[str] = Field(default_factory=list)
     backend_permission_mode: str | None = None
+    # Explicit opt-in for CLI credentials the backend needs (e.g. DEEPSEEK_API_KEY).
+    backend_env_allowlist: list[str] = Field(default_factory=list)
     test_command: str | None = None
     allowed_paths: list[str] = Field(default_factory=lambda: ["**"])
     forbidden_paths: list[str] = Field(
@@ -116,6 +118,15 @@ class BotConfig(BaseModel):
     def backend_args_must_not_contain_empty_values(cls, value: list[str]) -> list[str]:
         if any(not str(item).strip() for item in value):
             raise ValueError("backend_args cannot contain empty values")
+        return [str(item).strip() for item in value]
+
+    @field_validator("backend_env_allowlist")
+    @classmethod
+    def backend_env_allowlist_must_not_contain_empty_values(
+        cls, value: list[str]
+    ) -> list[str]:
+        if any(not str(item).strip() for item in value):
+            raise ValueError("backend_env_allowlist cannot contain empty values")
         return [str(item).strip() for item in value]
 
     @field_validator("allowed_paths")

@@ -46,8 +46,7 @@ def _write_fake_cli(tmp_path: Path, name: str = "claude") -> Path:
         wrapper.write_text(_FAKE_CLI, encoding="utf-8")
         launcher = bin_dir / f"{name}.cmd"
         launcher.write_text(
-            "@echo off\r\n"
-            f'"{sys.executable}" "%~dp0{name}.py" %*\r\n',
+            f'@echo off\r\n"{sys.executable}" "%~dp0{name}.py" %*\r\n',
             encoding="utf-8",
         )
     else:
@@ -132,9 +131,7 @@ def test_detect_runtimes_reports_api_and_missing_clis(tmp_path: Path) -> None:
     clear_runtime_cache()
 
 
-def test_detect_runtimes_finds_fake_claude(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_detect_runtimes_finds_fake_claude(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     bin_dir = _write_fake_cli(tmp_path)
     clear_runtime_cache()
     runtimes = detect_runtimes(env={"PATH": str(bin_dir)}, use_cache=False)
@@ -153,9 +150,7 @@ def test_cli_command_uses_readonly_permission_mode(
     monkeypatch.delenv("ISSUE_FIX_BOT_AGENT_BACKEND", raising=False)
     clear_runtime_cache()
     context = _context(tmp_path, mode="explain")
-    invocation = build_cli_command(
-        backend_id="claude-code", context=context, prompt="explain this"
-    )
+    invocation = build_cli_command(backend_id="claude-code", context=context, prompt="explain this")
     argv = invocation.argv
     assert "--permission-mode" in argv
     assert argv[argv.index("--permission-mode") + 1] == "plan"
@@ -175,9 +170,7 @@ def test_cli_command_keeps_prompt_out_of_argv(
     context = _context(tmp_path)
     prompt = "Fix the demo & echo INJECTED"
 
-    invocation = build_cli_command(
-        backend_id="claude-code", context=context, prompt=prompt
-    )
+    invocation = build_cli_command(backend_id="claude-code", context=context, prompt=prompt)
 
     assert all(prompt not in arg for arg in invocation.argv)
     assert invocation.stdin_text == prompt
@@ -194,9 +187,7 @@ def test_cli_command_uses_custom_command_without_path_detection(
     monkeypatch.setenv("PATH", str(tmp_path / "empty-path"))
     clear_runtime_cache()
 
-    invocation = build_cli_command(
-        backend_id="claude-code", context=context, prompt="explain this"
-    )
+    invocation = build_cli_command(backend_id="claude-code", context=context, prompt="explain this")
 
     assert Path(invocation.argv[0]).resolve() == launcher.resolve()
     assert invocation.stdin_text == "explain this"
@@ -219,9 +210,7 @@ def test_cli_command_rejects_prompt_argv_for_windows_batch(
     clear_runtime_cache()
 
     with pytest.raises(RuntimeError, match="stdin"):
-        build_cli_command(
-            backend_id="claude-code", context=context, prompt="Fix the demo"
-        )
+        build_cli_command(backend_id="claude-code", context=context, prompt="Fix the demo")
     clear_runtime_cache()
 
 
@@ -285,3 +274,41 @@ def test_cli_backend_skips_collect_only_without_api_keys() -> None:
         is True
     )
     assert _should_collect_only({}, {}, backend_id="api") is True
+
+
+def test_backend_env_allowlist_passes_explicit_credentials(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from issue_fix_bot.backends.cli_runner import _backend_env
+
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "test-key-value")
+    monkeypatch.setenv("UNRELATED_API_KEY", "should-not-pass")
+    config = BotConfig(
+        agent_backend="deepseek-harness",
+        backend_env_allowlist=["DEEPSEEK_API_KEY"],
+    )
+    env = _backend_env(config)
+    assert env["DEEPSEEK_API_KEY"] == "test-key-value"
+    assert "UNRELATED_API_KEY" not in env
+
+
+def test_deepseek_harness_command_uses_headless_and_stdin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    launcher = bin_dir / "dsh"
+    launcher.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    launcher.chmod(launcher.stat().st_mode | stat.S_IXUSR)
+    context = _context(tmp_path, backend="deepseek-harness", backend_command=str(launcher))
+    monkeypatch.setenv("PATH", str(bin_dir))
+    clear_runtime_cache()
+    invocation = build_cli_command(
+        backend_id="deepseek-harness",
+        context=context,
+        prompt="create hello",
+    )
+    assert "--profile" in invocation.argv
+    assert "headless" in invocation.argv
+    assert invocation.stdin_text == "create hello"
+    clear_runtime_cache()

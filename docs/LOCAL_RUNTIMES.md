@@ -14,7 +14,7 @@ Issue Fix Bot 现在支持两种执行方式：
 | `claude-code` | `claude` | 可用（非交互 `--print`） |
 | `codex` | `codex` | 可用（`codex exec --sandbox`） |
 | `cursor-agent` | `cursor-agent` | 可用（headless `-p`） |
-| `deepseek-harness` | `dsh` | 仅探测，stdio/ACP 适配待实现 |
+| `deepseek-harness` | `dsh` | 可用（headless profile，提示词经 stdin；需要 DeepSeek 凭证） |
 | `api` | — | 默认，API Key 模式 |
 
 CLI 的 flag 会随版本变化。升级 CLI 后请先运行检测命令，并用实际版本 `--help` 校对
@@ -59,7 +59,9 @@ agent_backend: claude-code
 - 设置页的“已安装/可用”只表示本机探测到可执行文件；CLI 是否已登录、模型是否
   可用仍由该工具自身的配置决定。
 - 启动 CLI 时使用 `sanitized_env()`，名称含 `KEY` / `TOKEN` / `SECRET` 的环境变量不会
-  传入；CLI 使用自己 `~/.claude`、`~/.codex` 等目录中的登录态。
+  默认传入；CLI 使用自己 `~/.claude`、`~/.codex` 等目录中的登录态。若某个 CLI 必须用
+  环境变量认证，可在配置中显式列出 `backend_env_allowlist`（例如 DeepSeek Harness 的
+  `DEEPSEEK_API_KEY`），只传这一项。
 - **当前 CLI 模式没有 Docker 隔离**，只在可信的自托管机器上使用。Issue/PR 文本仍按不可信
   数据处理；不要把本机 CLI 指向不可信的 queue worker。
 - CLI 模式通常没有 token/成本回报，任务详情会显示后端名称，成本记为 `$0`，不伪造金额。
@@ -67,6 +69,7 @@ agent_backend: claude-code
 ## 已知限制与下一步
 
 - 远程 Runtime Daemon（注册、心跳、领任务、流式日志）尚未实现；当前只复用平台进程所在机器。
-- DeepSeek Harness 需要 stdio/ACP 适配，首版只检测。
+- DeepSeek Harness 使用 `dsh --profile headless`；已验证本机 DeepSeek 凭证下的
+  headless 调用和 patch 收集，但其它 profile/ACP 未验证。
 - 不同 CLI 的权限模式、输出格式和错误码需要按版本维护契约测试。
 - 使用个人订阅的 CLI 在服务器上批量运行前，请确认对应服务条款。

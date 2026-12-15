@@ -133,6 +133,15 @@ def build_cli_command(
     return CliInvocation(argv=argv, display=display, stdin_text=stdin_text)
 
 
+def _backend_env(config: object) -> dict[str, str]:
+    env = sanitized_env()
+    for key in getattr(config, "backend_env_allowlist", None) or []:
+        value = os.environ.get(str(key))
+        if value:
+            env[str(key)] = value
+    return env
+
+
 def run_cli_backend(
     *,
     backend_id: str,
@@ -151,7 +160,7 @@ def run_cli_backend(
         completed = subprocess.run(
             argv,
             cwd=repo_dir,
-            env=sanitized_env(),
+            env=_backend_env(context.config),
             text=True,
             encoding="utf-8",
             errors="replace",

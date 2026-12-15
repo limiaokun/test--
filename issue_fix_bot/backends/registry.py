@@ -83,11 +83,24 @@ CLI_SPECS: tuple[CliSpec, ...] = (
         label="DeepSeek Harness",
         executable="dsh",
         version_args=("--version",),
-        fix_args=(),
-        readonly_args=(),
-        notes="已检测到 dsh；stdio/ACP 适配尚未实现，当前只做探测",
-        runnable=False,
-        capabilities=("detected_only",),
+        fix_args=(
+            "--profile",
+            "headless",
+            "--permission-mode",
+            "workspace-write",
+        ),
+        readonly_args=(
+            "--profile",
+            "headless",
+            "--permission-mode",
+            "read-only",
+        ),
+        notes=(
+            "使用 DSH headless；提示词经 stdin 传入，需要 DEEPSEEK_API_KEY "
+            "或 DSH 已保存的凭证"
+        ),
+        runnable=True,
+        capabilities=("repo_read", "patch", "test"),
     ),
 )
 
