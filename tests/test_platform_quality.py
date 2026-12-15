@@ -6,21 +6,28 @@ import json
 import sys
 from pathlib import Path
 
+from issue_fix_bot.platform.artifacts import artifacts_root
 from issue_fix_bot.platform.config import load_platform_settings
 from issue_fix_bot.platform.db import PlatformDB, default_db_path
 from issue_fix_bot.platform.http_api import handle_platform_request
 from issue_fix_bot.platform.session import build_set_cookie
 from issue_fix_bot.platform.store import PlatformStore
+from tests._b3_delivery_fixtures import bind_succeeded_patch_attempt
+
+_MIN_PATCH = """diff --git a/README.md b/README.md
+new file mode 100644
+index 0000000..1111111
+--- /dev/null
++++ b/README.md
+@@ -0,0 +1 @@
++# Integration workspace
+"""
 
 
 def _write_fleet(tmp_path: Path, *, test_command: str | None = None) -> None:
     github = tmp_path / ".github"
     github.mkdir(exist_ok=True)
-    fleet = (
-        "require_allowlist: false\n"
-        "queue_enabled: true\n"
-        "queue_directory: .issue-fix-bot/queue\n"
-    )
+    fleet = "require_allowlist: false\nqueue_enabled: true\nqueue_directory: .issue-fix-bot/queue\n"
     (github / "issue-fix-bot.fleet.yml").write_text(fleet, encoding="utf-8")
     yml = 'allowed_paths:\n  - "**"\n'
     if test_command:
@@ -50,9 +57,7 @@ def _auth(settings, store):
     tenant = store.primary_tenant_for_user(user.id)
     assert tenant is not None
     session = store.create_session(user_id=user.id, tenant_id=tenant.id)
-    cookie = build_set_cookie(
-        settings=settings, session_id=session.id, max_age_seconds=3600
-    )
+    cookie = build_set_cookie(settings=settings, session_id=session.id, max_age_seconds=3600)
     return {"Cookie": cookie.split(";", 1)[0]}, user, tenant
 
 
@@ -70,6 +75,42 @@ def _bind_repo(store: PlatformStore, *, tenant_id: int, full_name: str):
         private=False,
         default_branch="main",
         enabled=True,
+    )
+
+
+def _seed_patch_artifact(store: PlatformStore, *, tmp_path: Path, task_id: str) -> None:
+    if store.get_task(tenant_id=1, task_id=task_id) is None:
+        store.upsert_task(
+            id=task_id,
+            tenant_id=1,
+            repository="alice/demo",
+            issue_number=1,
+            issue_title="t",
+            mode="fix",
+            status="succeeded",
+            queue_job_id=task_id,
+            delivery_id=None,
+            attempts=1,
+            max_attempts=3,
+            last_error=None,
+            reason="fixture",
+        )
+    attempt = store.create_task_attempt(
+        task_id=task_id, attempt_no=1, status="succeeded", finished=True
+    )
+    rel = f"{task_id}/changes.patch"
+    root = artifacts_root(tmp_path)
+    target = root / rel
+    target.parent.mkdir(parents=True, exist_ok=True)
+    raw = _MIN_PATCH.encode("utf-8")
+    target.write_bytes(raw)
+    store.upsert_task_artifact(
+        task_id=task_id,
+        attempt_id=attempt.id,
+        kind="patch",
+        path=rel,
+        content_type="text/x-diff; charset=utf-8",
+        bytes_count=len(raw),
     )
 
 
@@ -128,18 +169,39 @@ def _prepare_applied_integration(tmp_path: Path, *, test_command: str | None):
     )
     assert created is not None and created.status == 200
     run_id = json.loads(created.body)["integration"]["id"]
-    for action in ("collect", "apply"):
-        resp = handle_platform_request(
-            method="POST",
-            path=f"/api/integrations/{run_id}/{action}",
-            headers=headers,
-            body=b"{}",
-            settings=settings,
-            store=store,
-            env=env,
-            repo_root=tmp_path,
-        )
-        assert resp is not None and resp.status == 200, resp.body if resp else None
+    collected = handle_platform_request(
+        method="POST",
+        path=f"/api/integrations/{run_id}/collect",
+        headers=headers,
+        body=b"{}",
+        settings=settings,
+        store=store,
+        env=env,
+        repo_root=tmp_path,
+    )
+    assert collected is not None and collected.status == 200
+    for patch in json.loads(collected.body)["patches"]:
+        if patch["status"] == "PENDING" and patch.get("agent_execution_id"):
+            task_id = patch.get("platform_task_id")
+            if task_id:
+                _seed_patch_artifact(store, tmp_path=tmp_path, task_id=task_id)
+            bind_succeeded_patch_attempt(
+                store,
+                tenant_id=tenant.id,
+                patch_id=patch["id"],
+                execution_id=patch["agent_execution_id"],
+            )
+    applied = handle_platform_request(
+        method="POST",
+        path=f"/api/integrations/{run_id}/apply",
+        headers=headers,
+        body=b"{}",
+        settings=settings,
+        store=store,
+        env=env,
+        repo_root=tmp_path,
+    )
+    assert applied is not None and applied.status == 200, applied.body if applied else None
     return settings, store, env, headers, run_id
 
 
@@ -208,7 +270,7 @@ def test_quality_runs_command_and_gates_publish(tmp_path: Path) -> None:
         env=env,
         repo_root=tmp_path,
     )
-    assert blocked is not None and blocked.status == 400
+    assert blocked is not None and blocked.status == 409
     assert json.loads(blocked.body)["error"] == "quality_required"
 
     quality = handle_platform_request(
@@ -237,7 +299,7 @@ def test_quality_runs_command_and_gates_publish(tmp_path: Path) -> None:
         repo_root=tmp_path,
     )
     assert published is not None and published.status == 200
-    assert json.loads(published.body)["delivery"]["status"] == "PUBLISHED"
+    assert json.loads(published.body)["delivery"]["status"] == "DRY_RUN_OK"
 
 
 def test_quality_failure(tmp_path: Path) -> None:

@@ -17,9 +17,7 @@ def _write_fleet(tmp_path: Path) -> None:
     github = tmp_path / ".github"
     github.mkdir(exist_ok=True)
     (github / "issue-fix-bot.fleet.yml").write_text(
-        "require_allowlist: false\n"
-        "queue_enabled: true\n"
-        "queue_directory: .issue-fix-bot/queue\n",
+        "require_allowlist: false\nqueue_enabled: true\nqueue_directory: .issue-fix-bot/queue\n",
         encoding="utf-8",
     )
 
@@ -74,9 +72,7 @@ def _auth(settings, store):
     tenant = store.primary_tenant_for_user(user.id)
     assert tenant is not None
     session = store.create_session(user_id=user.id, tenant_id=tenant.id)
-    cookie = build_set_cookie(
-        settings=settings, session_id=session.id, max_age_seconds=3600
-    )
+    cookie = build_set_cookie(settings=settings, session_id=session.id, max_age_seconds=3600)
     return {"Cookie": cookie.split(";", 1)[0]}, user, tenant
 
 
@@ -101,11 +97,28 @@ def test_worker_runs_in_sandbox_and_indexes_artifacts(tmp_path: Path) -> None:
     store.ensure_builtin_agent_templates(tenant.id)
     tpl = store.get_agent_template_by_slug(tenant_id=tenant.id, slug="coder")
     assert tpl is not None
+    plan, _tasks, _decision = store.create_development_plan(
+        tenant_id=tenant.id,
+        project_id=project.id,
+        title="Docs wording polish",
+        goal="documentation only",
+        tasks=[
+            {
+                "title": "Edit README",
+                "affected_paths": ["README.md"],
+                "suggested_role": "coder",
+            }
+        ],
+        created_by=user.id,
+    )
+    assert plan.status == "READY"
+
     instance = store.create_agent_instance(
         tenant_id=tenant.id,
         template_id=tpl.id,
         name="coder-local",
         project_id=project.id,
+        plan_id=plan.id,
         created_by=user.id,
     )
 

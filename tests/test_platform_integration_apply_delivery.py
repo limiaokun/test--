@@ -1,4 +1,4 @@
-﻿"""B2: Integration apply requires real patch artifact; delivery/publish gated."""
+"""B2: Integration apply requires real patch artifact; delivery/publish gated."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from issue_fix_bot.platform.db import PlatformDB, default_db_path
 from issue_fix_bot.platform.http_api import handle_platform_request
 from issue_fix_bot.platform.session import build_set_cookie
 from issue_fix_bot.platform.store import PlatformStore
+from tests._b3_delivery_fixtures import bind_succeeded_patch_attempt
 
 _MIN_PATCH = """diff --git a/hello.md b/hello.md
 new file mode 100644
@@ -26,9 +27,7 @@ def _write_fleet(tmp_path: Path) -> None:
     github = tmp_path / ".github"
     github.mkdir(exist_ok=True)
     (github / "issue-fix-bot.fleet.yml").write_text(
-        "require_allowlist: false\n"
-        "queue_enabled: true\n"
-        "queue_directory: .issue-fix-bot/queue\n",
+        "require_allowlist: false\nqueue_enabled: true\nqueue_directory: .issue-fix-bot/queue\n",
         encoding="utf-8",
     )
 
@@ -55,9 +54,7 @@ def _auth(settings, store):
     tenant = store.primary_tenant_for_user(user.id)
     assert tenant is not None
     session = store.create_session(user_id=user.id, tenant_id=tenant.id)
-    cookie = build_set_cookie(
-        settings=settings, session_id=session.id, max_age_seconds=3600
-    )
+    cookie = build_set_cookie(settings=settings, session_id=session.id, max_age_seconds=3600)
     return {"Cookie": cookie.split(";", 1)[0]}, user, tenant
 
 
@@ -78,9 +75,7 @@ def _bind_repo(store: PlatformStore, *, tenant_id: int, full_name: str):
     )
 
 
-def _seed_patch_artifact(
-    store: PlatformStore, *, tmp_path: Path, task_id: str
-) -> None:
+def _seed_patch_artifact(store: PlatformStore, *, tmp_path: Path, task_id: str) -> None:
     attempt = store.create_task_attempt(
         task_id=task_id, attempt_no=1, status="succeeded", finished=True
     )
@@ -174,9 +169,7 @@ def _bootstrap_integration(tmp_path: Path):
 
 
 def test_path_plan_without_artifact_cannot_apply(tmp_path: Path) -> None:
-    settings, store, env, headers, tenant, run_id, collected = _bootstrap_integration(
-        tmp_path
-    )
+    settings, store, env, headers, tenant, run_id, collected = _bootstrap_integration(tmp_path)
     assert collected["created"] >= 1
 
     applied = handle_platform_request(
@@ -189,15 +182,13 @@ def test_path_plan_without_artifact_cannot_apply(tmp_path: Path) -> None:
         env=env,
         repo_root=tmp_path,
     )
-    assert applied is not None and applied.status == 200
+    assert applied is not None and applied.status == 400
     body = json.loads(applied.body)
-    assert body["applied"] == []
-    assert body["integration"]["status"] == "FAILED"
-    patches = store.list_integration_patches(
-        tenant_id=tenant.id, integration_run_id=run_id
-    )
+    assert body["error"] == "artifact_gate_rejected"
+    assert body["applied"] is False
+    patches = store.list_integration_patches(tenant_id=tenant.id, integration_run_id=run_id)
     assert all(p.status != "APPLIED" for p in patches)
-    assert any(p.status == "SKIPPED_NO_ARTIFACT" for p in patches)
+    assert any(p.status == "PENDING" for p in patches)
 
     delivered = handle_platform_request(
         method="POST",
@@ -214,14 +205,19 @@ def test_path_plan_without_artifact_cannot_apply(tmp_path: Path) -> None:
 
 
 def test_apply_artifact_then_deliver_dry_run(tmp_path: Path) -> None:
-    settings, store, env, headers, tenant, run_id, collected = _bootstrap_integration(
-        tmp_path
-    )
+    settings, store, env, headers, tenant, run_id, collected = _bootstrap_integration(tmp_path)
     patches = collected["patches"]
     pending = [p for p in patches if p.get("status") == "PENDING"]
     assert pending
     task_id = pending[0]["platform_task_id"]
     assert task_id
+    assert pending[0]["agent_execution_id"]
+    bind_succeeded_patch_attempt(
+        store,
+        tenant_id=tenant.id,
+        patch_id=pending[0]["id"],
+        execution_id=pending[0]["agent_execution_id"],
+    )
     # Ensure task row exists for FK
     if store.get_task(tenant_id=tenant.id, task_id=task_id) is None:
         store.upsert_task(

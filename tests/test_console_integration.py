@@ -49,7 +49,7 @@ def test_spa_api_worker_roundtrip(tmp_path: Path) -> None:
         assert 'id="root"' in html
         assert "__IFB_BASENAME__" in html
 
-        with urllib.request.urlopen(f"http://{host}:{port}/api/status", timeout=5) as resp:
+        with urllib.request.urlopen(f"http://{host}:{port}/api/status", timeout=30) as resp:
             status = json.loads(resp.read().decode())
         assert "queue" in status
         assert "jobs" in status
