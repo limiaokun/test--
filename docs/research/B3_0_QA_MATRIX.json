@@ -1,0 +1,73 @@
+{
+  "suite": "B3.0_independent_qa",
+  "role": "Agent_B",
+  "product_code_modified": false,
+  "baseline_sha": "0399299a149b2c083d98b8856436b559720cac6e",
+  "acceptance_sha": "05cfd793ece7fcd2ba556f1ac0975045fb39571c",
+  "worktree": "%TEMP%\\b3-0-qa-05cfd79",
+  "worktree_clean_at_start": true,
+  "python": "3.13.14",
+  "pytest": "8.4.2",
+  "verdict": "CONDITIONAL_PASS",
+  "commands": {
+    "b30": "uv/python -m pytest tests/test_b3_0_foundation.py tests/test_b3_0_independent_qa.py -v --tb=line",
+    "regression": "pytest B1+B2+B2.1+B4+P0+B3.0 -v --tb=line"
+  },
+  "pytest_summary": {
+    "b30_foundation_and_independent": {"passed": 26, "failed": 0},
+    "full_regression_including_b30": {"passed": 107, "failed": 0, "elapsed_s": 200.48}
+  },
+  "counts": {"PASSED": 22, "FAILED": 0, "BLOCKED": 0, "NOT_RUN": 6, "MOCK_PASS": 0},
+  "results": [
+    {"id": "WT-01", "category": "baseline", "scenario": "Worktree HEAD matches acceptance SHA", "status": "PASSED", "evidence": "HEAD=05cfd79; porcelain empty"},
+    {"id": "QA01-01", "category": "migration", "scenario": "Fresh SQLite upgrade applies B3.0", "status": "PASSED", "evidence": "test_qa01_fresh_db_has_b3_tables"},
+    {"id": "QA01-02", "category": "migration", "scenario": "Upgrade from pre-B3.0 preserves agent_executions", "status": "PASSED", "evidence": "test_qa01_upgrade_preserves_execution"},
+    {"id": "QA01-03", "category": "migration", "scenario": "Repeat migration idempotent", "status": "PASSED", "evidence": "test_qa01_repeat_migration_idempotent + Agent A"},
+    {"id": "QA01-04", "category": "migration", "scenario": "Mid-migration failure transactional rollback", "status": "NOT_RUN", "evidence": null, "limitation": "upgrade_database relies on PlatformDB init; no dedicated crash-injection harness this round"},
+    {"id": "QA01-05", "category": "migration", "scenario": "PK/FK/UNIQUE/indexes present", "status": "PASSED", "evidence": "UNIQUE attempt(generation); outbox idempotency UNIQUE; workspace_key PK; tool_ops FK"},
+    {"id": "QA02-01", "category": "attempt", "scenario": "Attempt lease/tools_armed/generation fields", "status": "PASSED", "evidence": "test_qa02_attempt_fields_and_tool_fk"},
+    {"id": "QA02-02", "category": "attempt", "scenario": "Tool op links attempt+generation+workspace_key; orphan FK fails", "status": "PASSED", "evidence": "test_qa02"},
+    {"id": "QA03-01", "category": "outbox", "scenario": "idempotency_key DB UNIQUE rejects duplicate", "status": "PASSED", "evidence": "IntegrityError on raw INSERT"},
+    {"id": "QA03-02", "category": "outbox", "scenario": "Dispatcher fence_token int default 0; bump increments", "status": "PASSED", "evidence": "test_qa03"},
+    {"id": "QA03-03", "category": "outbox", "scenario": "Stale fence cannot conditional-update outbox", "status": "PASSED", "evidence": "test_qa03"},
+    {"id": "QA03-04", "category": "outbox", "scenario": "Claim Outbox solves File Queue cross-process", "status": "NOT_RUN", "evidence": null, "limitation": "Must NOT claim; code/docs deny this"},
+    {"id": "QA04-01", "category": "workspace", "scenario": "workspace.status vs apply_operation.status separated", "status": "PASSED", "evidence": "finish_apply_operation does not mutate workspace"},
+    {"id": "QA04-02", "category": "workspace", "scenario": "Apply FAILED does not auto WRITABLE", "status": "PASSED", "evidence": "test_qa04_apply_fail_does_not_auto_writable"},
+    {"id": "QA04-03", "category": "workspace", "scenario": "Full Apply↔Agent write mutex", "status": "NOT_RUN", "evidence": null, "limitation": "B3.1a"},
+    {"id": "QA05-01", "category": "provider", "scenario": "Local provider ready; default local", "status": "PASSED", "evidence": "test_qa05"},
+    {"id": "QA05-02", "category": "provider", "scenario": "Docker mode fail-closed; no silent Local fallback", "status": "PASSED", "evidence": "DockerEnvironmentNotReady on ensure_ready/resolve"},
+    {"id": "QA05-03", "category": "provider", "scenario": "Invalid mode rejected", "status": "PASSED", "evidence": "ValueError for auto"},
+    {"id": "QA06-01", "category": "tool_executor", "scenario": "Request carries attempt_id/generation/workspace_key", "status": "PASSED", "evidence": "ToolExecutionRequest fields"},
+    {"id": "QA06-02", "category": "tool_executor", "scenario": "UnimplementedToolExecutor refuses tools", "status": "PASSED", "evidence": "ok=False tools_open=False"},
+    {"id": "QA06-03", "category": "tool_executor", "scenario": "Runtime Permit acquire/authorize", "status": "NOT_RUN", "evidence": null, "limitation": "contract-only; B3.1a"},
+    {"id": "QA07-01", "category": "scope", "scenario": "B3 package has no Docker SDK/CLI lifecycle", "status": "PASSED", "evidence": "static scan of platform/b3/*.py"},
+    {"id": "QA07-02", "category": "scope", "scenario": "Real Docker create/start/shell opened via B3.0 provider", "status": "PASSED", "evidence": "not opened; placeholder refuses"},
+    {"id": "QA07-03", "category": "scope", "scenario": "Pre-existing sandbox_manager docker helpers still in tree", "status": "PASSED", "evidence": "observed legacy path; not B3 provider; noted as OBS"},
+    {"id": "REG-B1", "category": "regression", "scenario": "B1 policy independent + gate", "status": "PASSED", "evidence": "21 tests in combined 107"},
+    {"id": "REG-B2", "category": "regression", "scenario": "B2 + B2.1 independent/isolation", "status": "PASSED", "evidence": "31 tests"},
+    {"id": "REG-B4", "category": "regression", "scenario": "B4 independent suites", "status": "PASSED", "evidence": "20 tests"},
+    {"id": "REG-P0", "category": "regression", "scenario": "test_platform_validation_p0", "status": "PASSED", "evidence": "9 passed"},
+    {"id": "DOCKER-LIFE", "category": "docker_real", "scenario": "Real container lifecycle", "status": "NOT_RUN", "evidence": null, "limitation": "Not required; must remain closed in B3.0"},
+    {"id": "DOCKER-ISO", "category": "docker_real", "scenario": "Linux Docker isolation", "status": "NOT_RUN", "evidence": null, "limitation": "Not required for B3.0"}
+  ],
+  "defects": [],
+  "observations": [
+    {
+      "id": "OBS-B30-01",
+      "severity": "Low",
+      "description": "B3_KNOWN_LIMITATIONS.md §E still says「不启动 B3.0」 while 05cfd79 implements B3.0 foundation — documentation stale, not a runtime defect."
+    },
+    {
+      "id": "OBS-B30-02",
+      "severity": "Info",
+      "description": "Legacy platform/sandbox_manager.py still contains docker create helpers; B3.0 ExecutionEnvironmentProvider path does not call them and DockerPlaceholderProvider fail-closes."
+    }
+  ],
+  "conditions": [
+    "B3.0 acceptance covers foundation only (schema/contracts/providers).",
+    "No DOCKER_PASS claimed for real container lifecycle or isolation.",
+    "Outbox schema/fencing helpers do not prove File Queue cross-process claim safety.",
+    "Known Limitations §E should be amended by Agent A (doc-only) to avoid contradicting B3.0 start.",
+    "Migration crash-injection / mid-failure atomicity remains NOT_RUN."
+  ]
+}

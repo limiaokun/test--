@@ -1,0 +1,80 @@
+{
+  "suite": "B3.1a_DEF_B31A_02_OBS_B31A_03_independent_qa",
+  "role": "Agent_B",
+  "product_code_modified": false,
+  "acceptance_sha": "86164a0d96ee7a4e731bad5d0e0654eeb0288b94",
+  "defect_b31a_01_ancestor": "2d2e1856ef2816998bc36ba2ae6dd467ed48a9f1",
+  "def01_fix_ancestor": "dd0d1dbb7c89ec05187e944c78607653ea8867bc",
+  "worktree": "%TEMP%\\b3-1a-def02-qa-86164a0",
+  "worktree_clean_at_start": true,
+  "python": "3.13.14",
+  "pytest": "8.4.2",
+  "conclusions": {
+    "DEF-B31A-01": "CONFIRMED",
+    "DEF-B31A-02": "CLOSED",
+    "OBS-B31A-03": "ELIMINATED",
+    "B3.1a_overall": "CONDITIONAL_PASS"
+  },
+  "commands": {
+    "def02_unit": "pytest tests/test_def_b31a_02_obs03_independent_qa.py tests/test_def_b31a_02_obs03_apply_gate.py -v",
+    "regression_taskbook": "pytest B1+B2+B2.1+B4+P0+B3.0+B3.1a+DEF01+DEF02 -v",
+    "b31a_independent_extra": "pytest tests/test_b3_1a_independent_qa.py -v"
+  },
+  "pytest_summary": {
+    "def02_obs03_unit": {"passed": 33, "failed": 0, "elapsed_s": 83.88},
+    "taskbook_regression": {"passed": 167, "failed": 0, "elapsed_s": 345.53},
+    "b31a_independent_extra": {"passed": 21, "failed": 0, "elapsed_s": 27.61}
+  },
+  "suite_breakdown": {
+    "B1_policy": {"status": "PASSED", "tests": 21},
+    "B2": {"status": "PASSED", "tests": 21},
+    "B2.1": {"status": "PASSED", "tests": 13},
+    "B4": {"status": "PASSED", "tests": 20},
+    "P0": {"status": "PASSED", "tests": 9},
+    "B3.0_foundation": {"status": "PASSED", "tests": 15},
+    "B3.1a_fencing": {"status": "PASSED", "tests": 18},
+    "DEF_B31A_01": {"status": "PASSED", "tests": 17},
+    "DEF_B31A_02_OBS03_agent_a": {"status": "PASSED", "tests": 14},
+    "DEF_B31A_02_OBS03_independent": {"status": "PASSED", "tests": 19}
+  },
+  "counts": {"PASSED": 36, "FAILED": 0, "BLOCKED": 0, "NOT_RUN": 2, "MOCK_PASS": 0},
+  "results": [
+    {"id": "WT-01", "scenario": "Clean worktree; HEAD=acceptance; ancestors present", "status": "PASSED", "evidence": "porcelain empty; merge-base ok"},
+    {"id": "DEF02-01", "scenario": "HTTP Apply reject + persisted deny audit", "status": "PASSED", "evidence": "test_ind_def02_http_and_public_deny_audit", "runtime": true},
+    {"id": "DEF02-02", "scenario": "Public apply_integration_patches reject + audit", "status": "PASSED", "evidence": "test_ind_def02_http_and_public_deny_audit", "runtime": true},
+    {"id": "DEF02-03", "scenario": "Audit identifiable as Artifact Gate deny with actor/tenant/run/reason", "status": "PASSED", "evidence": "Store+SQLite integration.apply.denied", "runtime": true},
+    {"id": "DEF02-04", "scenario": "No patch body or secrets in audit detail", "status": "PASSED", "evidence": "needle scan on detail JSON", "runtime": true},
+    {"id": "DEF02-05", "scenario": "Single deny audit per reject", "status": "PASSED", "evidence": "test_ind_def02_single_audit_no_duplicate", "runtime": true},
+    {"id": "DEF02-06", "scenario": "Audit write failure cannot fake Apply success", "status": "PASSED", "evidence": "test_ind_def02_audit_failure_cannot_fake_success", "runtime": true},
+    {"id": "OBS03-01", "scenario": "Locked apply runtime reject missing triple", "status": "PASSED", "evidence": "test_ind_obs03_locked_path_runtime_reject", "runtime": true},
+    {"id": "OBS03-02", "scenario": "Locked path still enforces B2 policy", "status": "PASSED", "evidence": "test_ind_obs03_locked_still_requires_b2_policy", "runtime": true},
+    {"id": "OBS03-03", "scenario": "No workspace write / APPLIED / success delivery on locked bypass attempt", "status": "PASSED", "evidence": "side-effect invariants", "runtime": true},
+    {"id": "MX-01", "scenario": "missing execution_id", "status": "PASSED", "runtime": true},
+    {"id": "MX-02", "scenario": "missing attempt_id", "status": "PASSED", "runtime": true},
+    {"id": "MX-03", "scenario": "missing generation", "status": "PASSED", "runtime": true},
+    {"id": "MX-04", "scenario": "execution/attempt mismatch", "status": "PASSED", "runtime": true},
+    {"id": "MX-05", "scenario": "wrong generation", "status": "PASSED", "runtime": true},
+    {"id": "MX-06", "scenario": "stale generation", "status": "PASSED", "runtime": true},
+    {"id": "MX-07", "scenario": "RUNNING", "status": "PASSED", "runtime": true},
+    {"id": "MX-08", "scenario": "FAILED", "status": "PASSED", "runtime": true},
+    {"id": "MX-09", "scenario": "CANCELLED", "status": "PASSED", "runtime": true},
+    {"id": "MX-10", "scenario": "TIMED_OUT", "status": "PASSED", "runtime": true},
+    {"id": "MX-11", "scenario": "STOP_FAILED", "status": "PASSED", "runtime": true},
+    {"id": "MX-12", "scenario": "RECLAIMING", "status": "PASSED", "runtime": true},
+    {"id": "MX-13", "scenario": "Valid SUCCEEDED current generation real Apply", "status": "PASSED", "evidence": "feat.txt written", "runtime": true},
+    {"id": "DEF01-REG", "scenario": "No gate disable; rejects + valid apply; B2 policy intact", "status": "PASSED", "runtime": true},
+    {"id": "REG-AGG", "scenario": "Taskbook regression aggregate", "status": "PASSED", "evidence": "167 passed / 0 failed"},
+    {"id": "DOCKER-LIFE", "scenario": "Real Docker lifecycle", "status": "NOT_RUN", "limitation": "Out of B3.1a; must not claim DOCKER_PASS"},
+    {"id": "B31B", "scenario": "Start B3.1b", "status": "NOT_RUN", "limitation": "Forbidden this round"}
+  ],
+  "defects": [],
+  "observations": [],
+  "failed_blocked_not_run_reasons": {
+    "FAILED": [],
+    "BLOCKED": [],
+    "NOT_RUN": [
+      "Real Docker create/start/inspect/exec/kill/remove — stage boundary",
+      "B3.1b — explicitly forbidden"
+    ]
+  }
+}

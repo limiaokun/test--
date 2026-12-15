@@ -1,0 +1,72 @@
+{
+  "suite": "B3.1a_DEF_B31A_01_independent_reverify",
+  "role": "Agent_B",
+  "product_code_modified": false,
+  "defect_sha": "2d2e1856ef2816998bc36ba2ae6dd467ed48a9f1",
+  "acceptance_sha": "dd0d1dbb7c89ec05187e944c78607653ea8867bc",
+  "worktree": "%TEMP%\\b3-1a-def01-qa-dd0d1db",
+  "worktree_clean_at_start": true,
+  "python": "3.13.14",
+  "pytest": "8.4.2",
+  "verdict": "CONFIRMED",
+  "verdict_scope": "DEF-B31A-01 formal Apply Artifact Gate bypass",
+  "commands": {
+    "reverify": "pytest tests/test_def_b31a_01_independent_reverify.py tests/test_def_b31a_01_artifact_gate.py -v --tb=line",
+    "regression": "pytest B1+B2+B2.1+B4+P0+B3.0+B3.1a+DEF01 -v --tb=line"
+  },
+  "pytest_summary": {
+    "def01_unit": {"passed": 16, "failed": 1, "elapsed_s": 40.67},
+    "full_regression": {"passed": 133, "failed": 1, "elapsed_s": 266.54}
+  },
+  "before_after": {
+    "before_2d2e185": {
+      "enforce_b3_artifact_gate_param": true,
+      "default": false,
+      "gate_conditional": true
+    },
+    "after_dd0d1db": {
+      "enforce_b3_artifact_gate_param": false,
+      "gate_unconditional": true
+    }
+  },
+  "counts": {"PASSED": 10, "FAILED": 1, "BLOCKED": 0, "NOT_RUN": 0},
+  "results": [
+    {"id": "WT-01", "scenario": "Clean worktree at fix SHA; defect ancestor present", "status": "PASSED", "evidence": "HEAD=dd0d1db; porcelain empty at start"},
+    {"id": "RV-01", "scenario": "Formal Apply default cannot bypass Artifact Gate", "status": "PASSED", "evidence": "test_rv01_formal_entry_no_bypass_parameter", "runtime": true},
+    {"id": "RV-02", "scenario": "Missing artifact triple rejected", "status": "PASSED", "evidence": "test_rv02_missing_triple_rejected_no_file_change", "runtime": true},
+    {"id": "RV-03", "scenario": "Wrong execution/attempt rejected", "status": "PASSED", "evidence": "test_rv03_execution_mismatch_rejected", "runtime": true},
+    {"id": "RV-04", "scenario": "Old/wrong generation rejected", "status": "PASSED", "evidence": "test_rv04_wrong_and_stale_generation_rejected", "runtime": true},
+    {"id": "RV-05", "scenario": "Non-SUCCEEDED attempt rejected", "status": "PASSED", "evidence": "test_rv05_non_succeeded_attempt_rejected", "runtime": true},
+    {"id": "RV-06", "scenario": "Valid triple allows Apply", "status": "PASSED", "evidence": "test_rv06_valid_triple_allows_apply", "runtime": true},
+    {"id": "RV-07", "scenario": "No other formal Apply bypass path", "status": "PASSED", "evidence": "HTTP→apply_integration_patches only; test_rv01_http_and_manager_are_only_formal_entries", "runtime": true, "note": "Static entry scan supplemented by HTTP runtime reject"},
+    {"id": "RV-08", "scenario": "Reject leaves workspace files unchanged", "status": "PASSED", "evidence": "fingerprint equal; feat.txt absent", "runtime": true},
+    {"id": "RV-09", "scenario": "Reject produces Audit evidence", "status": "FAILED", "evidence": "test_rv09_reject_audit_evidence; new_actions=[]", "runtime": true, "defect": "DEF-B31A-02"},
+    {"id": "RV-10", "scenario": "B2 policy/patch apply semantics not regressed", "status": "PASSED", "evidence": "B2/B2.1 suites green in 133 passed", "runtime": true},
+    {"id": "REG-ALL", "scenario": "B1/B2/B2.1/B4/P0/B3.0/B3.1a regression", "status": "PASSED", "evidence": "133 passed; sole failure is RV-09 audit assertion"}
+  ],
+  "bypass_paths": {
+    "formal_http_or_apply_integration_patches": "none_found",
+    "internal_locked_helper": "callable_in_process_skips_gate_OBS",
+    "legacy_publisher_apply_patch": "out_of_scope_non_platform_formal_apply"
+  },
+  "defects": [
+    {
+      "id": "DEF-B31A-02",
+      "severity": "Medium",
+      "title": "artifact_gate_rejected does not write audit_logs",
+      "repro": [
+        "Clean worktree @ dd0d1db",
+        "pytest tests/test_def_b31a_01_independent_reverify.py::test_rv09_reject_audit_evidence -v",
+        "Observe AssertionError NO_AUDIT_ON_GATE_REJECT new_actions=[]"
+      ],
+      "note": "Does not reopen DEF-B31A-01 bypass; residual from reverify checklist item 9"
+    }
+  ],
+  "observations": [
+    {
+      "id": "OBS-B31A-03",
+      "severity": "Info",
+      "description": "_apply_integration_patches_locked has no gate; only reachable after public entry gate on formal paths."
+    }
+  ]
+}

@@ -1,0 +1,190 @@
+{
+  "generated_at": "2026-12-05T08:40:57.662949Z",
+  "workspace": "C:\\Users\\17788\\AppData\\Local\\Temp\\p0-reverify-lz79ofsn",
+  "unit_tests": "9 passed (pytest tests/test_platform_validation_p0.py)",
+  "core_status": {
+    "P0-001": "PASSED",
+    "P0-002": "PASSED",
+    "P0-003": "PASSED",
+    "P0-004": "PASSED",
+    "P0-005": "PASSED",
+    "P0-006": "PASSED",
+    "P0-007": "PASSED",
+    "P0-008": "PASSED",
+    "P0-009": "PASSED",
+    "P0-010": "PASSED",
+    "P0-011": "PASSED",
+    "P0-012": "FAILED",
+    "P0-013": "PASSED",
+    "P0-014": "PASSED",
+    "P0-015": "PASSED"
+  },
+  "core_passed": 14,
+  "core_total": 15,
+  "core_not_passed": [
+    "P0-012"
+  ],
+  "results": [
+    {
+      "id": "P0-001",
+      "name": "验证概览加载",
+      "status": "PASSED",
+      "detail": "total=7 smoke=NOT_RUN demo=p0_demo",
+      "evidence": {}
+    },
+    {
+      "id": "P0-002",
+      "name": "测试套件列表",
+      "status": "PASSED",
+      "detail": "keys=['audit_hard', 'p0_demo', 'smoke']",
+      "evidence": {}
+    },
+    {
+      "id": "P0-003",
+      "name": "用例详情与空历史",
+      "status": "PASSED",
+      "detail": "tcase_8443af047f270a9b",
+      "evidence": {}
+    },
+    {
+      "id": "P0-004",
+      "name": "成功真实执行",
+      "status": "PASSED",
+      "detail": "trun_ed826152c693d0de duration=25",
+      "evidence": {}
+    },
+    {
+      "id": "P0-005",
+      "name": "失败真实执行",
+      "status": "PASSED",
+      "detail": "trun_4f0e03661d8ab0b7 err=1 == 2",
+      "evidence": {}
+    },
+    {
+      "id": "P0-006",
+      "name": "结果持久化",
+      "status": "PASSED",
+      "detail": "trun_ed826152c693d0de",
+      "evidence": {}
+    },
+    {
+      "id": "P0-007",
+      "name": "日志与证据",
+      "status": "PASSED",
+      "detail": "C:\\Users\\17788\\AppData\\Local\\Temp\\p0-reverify-lz79ofsn\\.issue-fix-bot\\validation-evidence\\trun_bfc0a34366a8e884\\TC-SMOKE-002\\smoke-marker.txt",
+      "evidence": {}
+    },
+    {
+      "id": "P0-008a",
+      "name": "QUEUED取消",
+      "status": "PASSED",
+      "detail": "trun_e8c4238583da7178 job=pending->dead",
+      "evidence": {}
+    },
+    {
+      "id": "P0-008b",
+      "name": "协作式执行中取消",
+      "status": "PASSED",
+      "detail": "final=CANCELLED case=CANCELLED summary={'passed': 0, 'failed': 0, 'blocked': 0, 'skipped': 0, 'cancelled': 1, 'timeout': 0, 'total': 1} mid=RUNNING",
+      "evidence": {}
+    },
+    {
+      "id": "P0-008c",
+      "name": "硬睡眠非协作取消",
+      "status": "PASSED",
+      "detail": "elapsed=0.31s final=CANCELLED case=CANCELLED (worker thread may still linger; DB not PASSED)",
+      "evidence": {}
+    },
+    {
+      "id": "P0-008",
+      "name": "取消真正停止/不作废为PASSED",
+      "status": "PASSED",
+      "detail": "008a/b/c all passed",
+      "evidence": {}
+    },
+    {
+      "id": "P0-009",
+      "name": "重复提交防护",
+      "status": "PASSED",
+      "detail": "trun_e16dc3e8e67888d3",
+      "evidence": {}
+    },
+    {
+      "id": "P0-010",
+      "name": "Worker不可用不假成功",
+      "status": "PASSED",
+      "detail": "trun_c1c89a4892ee80a1 QUEUED",
+      "evidence": {}
+    },
+    {
+      "id": "P0-011",
+      "name": "刷新/DB恢复+Worker消费",
+      "status": "PASSED",
+      "detail": "run=trun_de6b80b9adb3bce3 job=a796d427-babe-4487-9a6c-e8e10c8e6605 status=succeeded",
+      "evidence": {}
+    },
+    {
+      "id": "P0-012",
+      "name": "SSE断线重连",
+      "status": "FAILED",
+      "detail": "仍无 SSE；仅有 1.2s HTTP polling + after_id（可恢复，但不满足 SSE 验收项）",
+      "evidence": {
+        "polling_ok": true
+      }
+    },
+    {
+      "id": "P0-013",
+      "name": "测试超时",
+      "status": "PASSED",
+      "detail": "trun_9a06503f20a9a793 case=TIMEOUT",
+      "evidence": {}
+    },
+    {
+      "id": "P0-014",
+      "name": "执行异常处理",
+      "status": "PASSED",
+      "detail": "C:\\Users\\17788\\AppData\\Local\\Temp\\p0-reverify-lz79ofsn\\.issue-fix-bot\\validation-evidence\\trun_427562f5f703aab4\\TC-AUDIT-BOOM\\traceback.txt",
+      "evidence": {}
+    },
+    {
+      "id": "P0-015",
+      "name": "资源清理",
+      "status": "PASSED",
+      "detail": "timeout/cancel paths call executor.cleanup(); evidence dirs under validation-evidence",
+      "evidence": {}
+    },
+    {
+      "id": "P0-ENV",
+      "name": "环境不可用BLOCKED",
+      "status": "PASSED",
+      "detail": "trun_ca12d61d70e65061",
+      "evidence": {}
+    },
+    {
+      "id": "P0-404",
+      "name": "用例不存在",
+      "status": "PASSED",
+      "detail": "404 case_not_found",
+      "evidence": {}
+    },
+    {
+      "id": "P0-UI-SYNC",
+      "name": "前端默认走Queue",
+      "status": "PASSED",
+      "detail": "三页均为 sync: false",
+      "evidence": {}
+    },
+    {
+      "id": "P0-RUNS",
+      "name": "运行列表API",
+      "status": "PASSED",
+      "detail": "n=12",
+      "evidence": {}
+    }
+  ],
+  "counts": {
+    "PASSED": 21,
+    "FAILED": 1,
+    "total": 22
+  }
+}

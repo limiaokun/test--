@@ -1,0 +1,94 @@
+{
+  "suite": "B3.1a_independent_qa",
+  "role": "Agent_B",
+  "product_code_modified": false,
+  "b3_0_baseline_sha": "05cfd793ece7fcd2ba556f1ac0975045fb39571c",
+  "acceptance_sha": "2d2e1856ef2816998bc36ba2ae6dd467ed48a9f1",
+  "worktree": "%TEMP%\\b3-1a-qa-2d2e185",
+  "worktree_clean_at_start": true,
+  "python": "3.13.14",
+  "pytest": "8.4.2",
+  "verdict": "CONDITIONAL_PASS",
+  "commands": {
+    "b31a": "pytest tests/test_b3_1a_independent_qa.py tests/test_b3_1a_fencing.py -v --tb=short",
+    "regression": "pytest B1+B2+B2.1+B4+P0+B3.0+B3.1a -v --tb=line"
+  },
+  "pytest_summary": {
+    "b31a_independent_and_agent_a": {"passed": 39, "failed": 0, "elapsed_s": 48.67},
+    "full_regression": {"passed": 138, "failed": 0, "elapsed_s": 248.48}
+  },
+  "counts": {"PASSED": 28, "FAILED": 1, "BLOCKED": 0, "NOT_RUN": 5, "MOCK_PASS": 1},
+  "results": [
+    {"id": "WT-01", "category": "baseline", "scenario": "Worktree HEAD matches acceptance SHA; porcelain empty; B3.0 ancestor", "status": "PASSED", "evidence": "HEAD=2d2e185; ancestor_exit=0"},
+    {"id": "QA01-01", "category": "permit", "scenario": "Acquire uses BEGIN IMMEDIATE", "status": "PASSED", "evidence": "test_qa01_begin_immediate_in_dbutil"},
+    {"id": "QA01-02", "category": "permit", "scenario": "tools_armed/generation/not RUNNING reject; no leftover tool_op", "status": "PASSED", "evidence": "test_qa01_acquire_rejects_*; test_qa01_acquire_failure_leaves_no_tool_op"},
+    {"id": "QA01-03", "category": "permit", "scenario": "Acquire×Reclaim interleaved linearizability (8 rounds, independent SQLite connections)", "status": "PASSED", "evidence": "test_qa01_acquire_reclaim_linearizability"},
+    {"id": "QA01-04", "category": "permit", "scenario": "Reclaim fences ops; old worker cannot SUCCEEDED; new Acquire fails", "status": "PASSED", "evidence": "test_qa01_reclaim_then_old_worker_cannot_succeed"},
+    {"id": "QA02-01", "category": "tool_ops", "scenario": "Lifecycle + generation/workspace binding + FK reject", "status": "PASSED", "evidence": "test_qa02_tool_op_lifecycle_and_fk"},
+    {"id": "QA02-02", "category": "tool_ops", "scenario": "STOP_FAILED when interrupt unconfirmed", "status": "PASSED", "evidence": "reclaim path confirmed_stopped=False → STOP_FAILED"},
+    {"id": "QA03-01", "category": "claim", "scenario": "Single PENDING→CLAIMED; runtime start count == 1 under concurrency", "status": "PASSED", "evidence": "test_qa03_single_claim_counts_runtime_starts"},
+    {"id": "QA03-02", "category": "claim", "scenario": "Late duplicate job no second runtime", "status": "PASSED", "evidence": "test_qa09_late_claim_no_second_runtime"},
+    {"id": "QA04-01", "category": "artifact", "scenario": "Triple validation rejects missing/old/failed statuses", "status": "PASSED", "evidence": "test_qa04_artifact_triple_rejects"},
+    {"id": "QA04-02", "category": "artifact", "scenario": "Real Apply entry cannot bypass B3 gate", "status": "FAILED", "evidence": "enforce_b3_artifact_gate default False", "defect": "DEF-B31A-01"},
+    {"id": "QA04-03", "category": "artifact", "scenario": "assert_artifacts_deliverable rejects missing triple when enforced", "status": "PASSED", "evidence": "test_qa11_enforced_artifact_gate_rejects_missing_triple"},
+    {"id": "QA05-01", "category": "workspace", "scenario": "T-APL-08/09 mutex + real temp file content unchanged", "status": "PASSED", "evidence": "test_qa05_agent_apply_mutex_with_files"},
+    {"id": "QA05-02", "category": "workspace", "scenario": "Parallel workspaces; DIRTY rejects; lease expiry not enough", "status": "PASSED", "evidence": "test_qa05_parallel_workspaces_and_dirty; test_qa05_lease_expiry_not_enough"},
+    {"id": "QA06-01", "category": "partial_apply", "scenario": "Partial file writes retained; DIRTY; no silent WRITABLE; verified recover", "status": "PASSED", "evidence": "test_qa06_partial_apply_keeps_dirty_and_files"},
+    {"id": "QA07-01", "category": "baseline", "scenario": "Required security checks + fail-closed arming (controlled evidence)", "status": "MOCK_PASS", "evidence": "test_qa07_baseline_required_checks_and_arm; not live docker inspect"},
+    {"id": "QA08-01", "category": "tools_closed", "scenario": "Default tools_armed=false; UnimplementedToolExecutor; Docker fail-closed; no b3 lifecycle APIs", "status": "PASSED", "evidence": "test_qa08_*"},
+    {"id": "QA09-01", "category": "dispatcher", "scenario": "Lease exclusivity; fence increment; stale owner update fails", "status": "PASSED", "evidence": "test_qa09_dispatcher_fence_and_stale_owner"},
+    {"id": "QA09-02", "category": "dispatcher", "scenario": "Solves B4 File Queue cross-process claim", "status": "NOT_RUN", "evidence": null, "limitation": "Must NOT claim; out of scope"},
+    {"id": "QA10-01", "category": "migration", "scenario": "Fresh/repeat/B3.0→1a upgrade; columns present", "status": "PASSED", "evidence": "test_qa10_fresh_and_repeat_and_b30_upgrade"},
+    {"id": "QA10-02", "category": "migration", "scenario": "Data txn rollback on inject", "status": "PASSED", "evidence": "test_qa10_data_txn_rollback_and_ddl_probe"},
+    {"id": "QA10-03", "category": "migration", "scenario": "Full DDL mid-failure atomic DB rollback", "status": "NOT_RUN", "evidence": "probe executed; SQLite DDL not fully transactional; Limitations §42"},
+    {"id": "REG-B1", "category": "regression", "scenario": "B1 policy", "status": "PASSED", "evidence": "21 tests in 138"},
+    {"id": "REG-B2", "category": "regression", "scenario": "B2 + B2.1", "status": "PASSED", "evidence": "included in 138"},
+    {"id": "REG-B4", "category": "regression", "scenario": "B4 suites", "status": "PASSED", "evidence": "included in 138"},
+    {"id": "REG-P0", "category": "regression", "scenario": "P0 validation", "status": "PASSED", "evidence": "9 passed"},
+    {"id": "REG-B30", "category": "regression", "scenario": "B3.0 foundation", "status": "PASSED", "evidence": "15 passed"},
+    {"id": "REG-B31A", "category": "regression", "scenario": "B3.1a Agent A + independent", "status": "PASSED", "evidence": "39 passed"},
+    {"id": "DOCKER-LIFE", "category": "docker_real", "scenario": "Real container lifecycle", "status": "NOT_RUN", "evidence": null, "limitation": "Must remain closed in B3.1a"},
+    {"id": "DOCKER-ISO", "category": "docker_real", "scenario": "Linux Docker isolation", "status": "NOT_RUN", "evidence": null, "limitation": "B3.1b"},
+    {"id": "DOCKER-BASELINE-LIVE", "category": "docker_real", "scenario": "Live Baseline inspect", "status": "NOT_RUN", "evidence": null, "limitation": "B3.1b"},
+    {"id": "SCOPE-01", "category": "scope", "scenario": "No Docker create/start/exec opened in platform/b3", "status": "PASSED", "evidence": "static scan + provider fail-closed"},
+    {"id": "SCOPE-02", "category": "scope", "scenario": "No silent Local fallback in docker mode", "status": "PASSED", "evidence": "DockerEnvironmentNotReady"},
+    {"id": "B4-QUEUE", "category": "out_of_scope", "scenario": "File Queue cross-process claim proven", "status": "NOT_RUN", "evidence": null, "limitation": "Explicit non-goal"}
+  ],
+  "defects": [
+    {
+      "id": "DEF-B31A-01",
+      "severity": "High",
+      "title": "Apply entry defaults enforce_b3_artifact_gate=False",
+      "repro": [
+        "Open issue_fix_bot/platform/integration_manager.py apply_integration_patches",
+        "Observe parameter enforce_b3_artifact_gate: bool = False",
+        "Gate only runs inside if enforce_b3_artifact_gate:",
+        "Independent test_qa04_apply_entry_gate_default_bypass asserts default is False"
+      ],
+      "impact": "Real Apply path can proceed without B3 artifact triple validation unless callers opt in"
+    }
+  ],
+  "observations": [
+    {
+      "id": "OBS-B31A-01",
+      "severity": "Info",
+      "description": "Baseline Inspector uses controlled evidence dicts in B3.1a; recorded as MOCK_PASS for evidence source, not DOCKER_PASS."
+    },
+    {
+      "id": "OBS-B31A-02",
+      "severity": "Info",
+      "description": "DDL migration mid-failure full atomic rollback remains NOT_RUN on SQLite; data-txn rollback PASSED; B3.0 leftover covered by this probe."
+    }
+  ],
+  "conditions": [
+    "No DOCKER_PASS for real container lifecycle, live baseline inspect, or Linux isolation.",
+    "DEF-B31A-01 must be fixed or accepted as known limitation before claiming full Apply-path B3 enforcement.",
+    "Outbox/Dispatcher fencing does not prove B4 File Queue cross-process claim safety.",
+    "B1/B2/B4 prior acceptance conclusions are not rewritten."
+  ],
+  "known_limitations_update_suggestions": [
+    "Annotate historical 'unimplemented' bullets for Permit/Apply/Baseline that B3.1a @ 2d2e185 implemented (keep history).",
+    "Add entry for default-off artifact gate on apply_integration_patches if DEF-B31A-01 not fixed.",
+    "Record independent QA CONDITIONAL PASS; real Docker remains B3.1b."
+  ]
+}

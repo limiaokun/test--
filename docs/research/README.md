@@ -30,6 +30,7 @@
 | [b2_independent_qa_report.md](./b2_independent_qa_report.md) | B2 独立 QA：**CONDITIONAL PASS** |
 | [b2_1_independent_qa_report.md](./b2_1_independent_qa_report.md) | B2.1 独立 QA：**CONDITIONAL PASS** |
 | [B2_FINAL_ACCEPTANCE.md](./B2_FINAL_ACCEPTANCE.md) | **B2 整体 CONDITIONAL PASS 签收归档** |
+| [B4_ARCHITECTURE_REVIEW.md](./B4_ARCHITECTURE_REVIEW.md) | B4 Assignment 调度 — 开发前架构梳理（未实现） |
 | [b2_test_results.json](./b2_test_results.json) | B2 独立 QA 机器结果 |
 | [b2_1_test_results.json](./b2_1_test_results.json) | B2.1 独立 QA 机器结果 |
 | [b1_continue_results.json](./b1_continue_results.json) | B1 续测探针 6/6 |

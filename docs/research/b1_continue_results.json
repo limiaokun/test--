@@ -1,0 +1,32 @@
+[
+  {
+    "id": "C1-retry-after-revoke",
+    "status": "PASSED",
+    "detail": "status=409 body=b'{\\n  \"error\": \"plan_not_executable\",\\n  \"enqueued\": false\\n}\\n' q=1->1"
+  },
+  {
+    "id": "C2-worker-claim-reauth",
+    "status": "PASSED",
+    "detail": "job=('failed', 'plan_not_executable')"
+  },
+  {
+    "id": "C3-no-plan-http",
+    "status": "PASSED",
+    "detail": "status=403 body=b'{\\n  \"error\": \"plan_required\",\\n  \"enqueued\": false\\n}\\n'"
+  },
+  {
+    "id": "C4-expired-decision",
+    "status": "PASSED",
+    "detail": "status=403 err=approval_required"
+  },
+  {
+    "id": "C5-forged-unbound-payload",
+    "status": "PASSED",
+    "detail": "plan_required"
+  },
+  {
+    "id": "C6-recover-requeue-revoke",
+    "status": "PASSED",
+    "detail": "{'ok': False, 'action': 'release', 'task': {'id': '3e22ff0c-92df-4ff6-bbad-752ac58b0e81', 'tenant_id': 1, 'repository': 'qa/demo', 'issue_number': 0, 'issue_title': 'Auth cont', 'mode': 'fix', 'status': 'failed', 'queue_job_id': '3e22ff0c-9"
+  }
+]

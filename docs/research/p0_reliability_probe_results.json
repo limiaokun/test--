@@ -1,0 +1,66 @@
+{
+  "generated_at": "2026-12-05T08:44:41Z",
+  "stress_generated_at": "2026-12-05T08:45:26Z",
+  "probes": [
+    {
+      "id": "REL-CANCEL-NONCOOP",
+      "status": "FAILED",
+      "detail": {
+        "cancel_api_status": "RUNNING",
+        "cancel_requested": true,
+        "final_run_status": "CANCELLED",
+        "case_status": "CANCELLED",
+        "summary": {
+          "passed": 0,
+          "failed": 0,
+          "blocked": 0,
+          "skipped": 0,
+          "cancelled": 1,
+          "timeout": 0,
+          "total": 1
+        },
+        "runner_elapsed_sec": 0.315,
+        "side_effect_file_exists": true,
+        "late_marker_paths": [
+          ".../validation-evidence/trun_5ebc8eca24d93ce4/TC-PROBE-HARD-SLEEP/late_side_effect.txt"
+        ],
+        "cleanup_markers": [
+          ".../validation-evidence/trun_5ebc8eca24d93ce4/TC-PROBE-HARD-SLEEP/cleanup_called.txt"
+        ],
+        "thread_continued_after_cancel_marker": true,
+        "interpretation": "DB 状态诚实（CANCELLED / passed=0），但后台线程在标记取消后仍写出副作用；cleanup 与执行线程可能并发",
+        "code_refs": [
+          "issue_fix_bot/platform/validation/runner.py:_run_with_timeout",
+          "issue_fix_bot/platform/validation/runner.py:_execute_one_case",
+          "ThreadPoolExecutor.shutdown(wait=False, cancel_futures=True)"
+        ]
+      }
+    },
+    {
+      "id": "REL-IDEMPOTENCY-CONCURRENT-10",
+      "status": "FAILED",
+      "note": "单次探针曾偶然 PASSED；加压 20 轮均为 FAILED，以加压为准",
+      "detail": {
+        "single_shot_once": "PASSED (trun_d29c4f801133a995 ×10)",
+        "stress_20": {
+          "passes": 0,
+          "fails": 20,
+          "fail_samples": [
+            {"iter": 0, "unique": 5, "rows": 5},
+            {"iter": 1, "unique": 5, "rows": 5},
+            {"iter": 2, "unique": 2, "rows": 2},
+            {"iter": 3, "unique": 3, "rows": 3},
+            {"iter": 4, "unique": 4, "rows": 4}
+          ]
+        },
+        "code_refs": [
+          "issue_fix_bot/platform/validation/run_manager.py:create_and_enqueue_run",
+          "issue_fix_bot/platform/validation/persistence.py:find_active_run",
+          "issue_fix_bot/platform/db.py:test_runs (no partial unique on active scope)"
+        ],
+        "interpretation": "check-then-insert 非原子；无 DB 唯一约束；并发可创建多个 QUEUED run"
+      }
+    }
+  ],
+  "script": "scripts/p0_reliability_probe.py"
+}
