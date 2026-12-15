@@ -93,6 +93,9 @@ def build_platform_run_context(
     for key in ("cost_limit", "daily_cost_limit", "max_steps", "timeout_seconds"):
         if payload.get(key) is not None:
             updates[key] = payload[key]
+    backend_override = payload.get("agent_backend")
+    if isinstance(backend_override, str) and backend_override.strip():
+        updates["agent_backend"] = backend_override.strip().lower()
     if updates:
         config = config.model_copy(update=updates)
 

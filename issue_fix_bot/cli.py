@@ -47,6 +47,25 @@ def _doctor(args: argparse.Namespace) -> int:
     return 0 if status.ready else 2
 
 
+def _runtime_list(args: argparse.Namespace) -> int:
+    import json
+
+    from issue_fix_bot.backends import detect_runtimes, render_runtime_table
+
+    runtimes = detect_runtimes(use_cache=not args.no_cache)
+    if args.json_output:
+        print(
+            json.dumps(
+                [item.to_dict() for item in runtimes],
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+    else:
+        print(render_runtime_table(runtimes), end="")
+    return 0
+
+
 def _db_status(args: argparse.Namespace) -> int:
     from issue_fix_bot.platform.config import load_platform_settings
     from issue_fix_bot.platform.migrate import format_migration_status, migration_status
@@ -770,6 +789,31 @@ def build_parser() -> argparse.ArgumentParser:
         help="skip Redis ping even if ISSUE_FIX_BOT_REDIS_URL is set",
     )
     doctor_parser.set_defaults(func=_doctor)
+
+    runtime_parser = subparsers.add_parser(
+        "runtime",
+        help="detect local coding-agent CLIs usable as execution backends",
+    )
+    runtime_sub = runtime_parser.add_subparsers(
+        dest="runtime_command", required=True
+    )
+    runtime_list_parser = runtime_sub.add_parser(
+        "list",
+        aliases=["doctor"],
+        help="list API and local CLI runtimes detected on this host",
+    )
+    runtime_list_parser.add_argument(
+        "--json",
+        dest="json_output",
+        action="store_true",
+        help="print machine-readable JSON",
+    )
+    runtime_list_parser.add_argument(
+        "--no-cache",
+        action="store_true",
+        help="ignore the 60s detection cache",
+    )
+    runtime_list_parser.set_defaults(func=_runtime_list)
 
     db_parser = subparsers.add_parser(
         "db",

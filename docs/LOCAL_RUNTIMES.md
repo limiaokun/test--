@@ -1,0 +1,63 @@
+# 本机 Agent 运行后端
+
+Issue Fix Bot 现在支持两种执行方式：
+
+- `api`：原有路径，mini-swe-agent + LiteLLM，需要 Provider API Key。
+- 本机 CLI：直接调用本机已登录的编码 Agent，使用你自己的订阅/登录态，平台不保存 CLI 凭证。
+
+首版支持在**平台所在机器**上执行；面向远程机器的 Runtime Daemon 尚未实现。
+
+## 支持的 CLI
+
+| ID | 命令 | 状态 |
+| --- | --- | --- |
+| `claude-code` | `claude` | 可用（非交互 `--print`） |
+| `codex` | `codex` | 可用（`codex exec`） |
+| `cursor-agent` | `cursor-agent` | 可用（headless `-p`） |
+| `deepseek-harness` | `dsh` | 仅探测，stdio/ACP 适配待实现 |
+| `api` | — | 默认，API Key 模式 |
+
+CLI 的 flag 会随版本变化。升级 CLI 后请先运行检测命令，并用实际版本 `--help` 校对
+`backend_args`。
+
+## 检测与配置
+
+```bash
+uv run issue-fix-bot runtime list
+uv run issue-fix-bot runtime list --json
+```
+
+在目标仓库的 `.github/issue-fix-bot.yml` 中选择后端：
+
+```yaml
+agent_backend: claude-code
+# 可选：覆盖可执行文件（默认从 PATH 查找）
+# backend_command: claude
+# 可选：完全覆盖该后端的参数；{prompt} 会被替换为任务提示词
+# backend_args: ["--print", "{prompt}", "--output-format", "text"]
+# 可选：覆盖权限模式占位符
+# backend_permission_mode: acceptEdits
+```
+
+平台模式下也可以在控制台「设置 → 执行方式」中选择，配置会随任务 payload 下发。
+`agent_backend` 为空或 `api` 时走原有 API 路径，旧配置无需修改。
+
+## 执行边界
+
+- `fix` / `ci_fix` 允许改工作区；`explain` / `review` 使用只读权限模式，并在运行后检查
+  `git status`，发现改动即失败。
+- CLI 输出写入 `agent-log.json`；补丁仍走 `generate_patch`、路径策略和 artifact 校验，
+  测试命令、Draft PR 流程与 API 模式一致。
+- 提示词会明确要求不创建 commit、不 push、不访问仓库外路径。
+- 启动 CLI 时使用 `sanitized_env()`，名称含 `KEY` / `TOKEN` / `SECRET` 的环境变量不会
+  传入；CLI 使用自己 `~/.claude`、`~/.codex` 等目录中的登录态。
+- **当前 CLI 模式没有 Docker 隔离**，只在可信的自托管机器上使用。Issue/PR 文本仍按不可信
+  数据处理；不要把本机 CLI 指向不可信的 queue worker。
+- CLI 模式通常没有 token/成本回报，任务详情会显示后端名称，成本记为 `$0`，不伪造金额。
+
+## 已知限制与下一步
+
+- 远程 Runtime Daemon（注册、心跳、领任务、流式日志）尚未实现；当前只复用平台进程所在机器。
+- DeepSeek Harness 需要 stdio/ACP 适配，首版只检测。
+- 不同 CLI 的权限模式、输出格式和错误码需要按版本维护契约测试。
+- 使用个人订阅的 CLI 在服务器上批量运行前，请确认对应服务条款。

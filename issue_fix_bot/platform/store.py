@@ -629,6 +629,7 @@ class ProviderConfigRow:
     timeout_seconds: int | None
     created_at: str
     updated_at: str
+    agent_backend: str | None = None
 
 
 class PlatformStore:
@@ -5221,6 +5222,7 @@ class PlatformStore:
             timeout_seconds=row["timeout_seconds"],
             created_at=row["created_at"],
             updated_at=row["updated_at"],
+            agent_backend=row["agent_backend"],
         )
 
     def get_provider_config(self, tenant_id: int) -> ProviderConfigRow | None:
@@ -5247,6 +5249,7 @@ class PlatformStore:
         daily_cost_limit: float | None = None,
         max_steps: int | None = None,
         timeout_seconds: int | None = None,
+        agent_backend: str | None = None,
     ) -> ProviderConfigRow:
         now = _iso(_utc_now())
         with self.db.connect() as conn:
@@ -5265,7 +5268,7 @@ class PlatformStore:
                     "UPDATE provider_configs SET provider=?, api_base_url=?, "
                     "api_key_encrypted=?, model=?, fallback_models_json=?, mode_models_json=?, "
                     "cost_limit=?, daily_cost_limit=?, max_steps=?, timeout_seconds=?, "
-                    "updated_at=? WHERE tenant_id=?",
+                    "agent_backend=?, updated_at=? WHERE tenant_id=?",
                     (
                         provider,
                         api_base_url,
@@ -5277,6 +5280,7 @@ class PlatformStore:
                         daily_cost_limit,
                         max_steps,
                         timeout_seconds,
+                        agent_backend,
                         now,
                         tenant_id,
                     ),
@@ -5286,8 +5290,8 @@ class PlatformStore:
                     "INSERT INTO provider_configs "
                     "(tenant_id, provider, api_base_url, api_key_encrypted, model, "
                     "fallback_models_json, mode_models_json, cost_limit, daily_cost_limit, "
-                    "max_steps, timeout_seconds, created_at, updated_at) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "max_steps, timeout_seconds, agent_backend, created_at, updated_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (
                         tenant_id,
                         provider,
@@ -5300,6 +5304,7 @@ class PlatformStore:
                         daily_cost_limit,
                         max_steps,
                         timeout_seconds,
+                        agent_backend,
                         now,
                         now,
                     ),

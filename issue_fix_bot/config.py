@@ -22,6 +22,12 @@ class BotConfig(BaseModel):
     model: str | None = None
     fallback_models: list[str] = Field(default_factory=list)
     mode_models: ModeModels = Field(default_factory=ModeModels)
+    # Execution backend: empty/"" -> API model (mini-swe + LiteLLM).
+    # CLI ids: claude-code, codex, cursor-agent, deepseek-harness.
+    agent_backend: str = ""
+    backend_command: str | None = None
+    backend_args: list[str] = Field(default_factory=list)
+    backend_permission_mode: str | None = None
     test_command: str | None = None
     allowed_paths: list[str] = Field(default_factory=lambda: ["**"])
     forbidden_paths: list[str] = Field(
@@ -91,6 +97,26 @@ class BotConfig(BaseModel):
         if any(not str(item).strip() for item in value):
             raise ValueError("fallback_models cannot contain empty values")
         return [item.strip() for item in value]
+
+    @field_validator("agent_backend")
+    @classmethod
+    def agent_backend_must_be_known(cls, value: str) -> str:
+        cleaned = (value or "").strip().lower()
+        if not cleaned:
+            return ""
+        allowed = {"api", "claude-code", "codex", "cursor-agent", "deepseek-harness"}
+        if cleaned not in allowed:
+            raise ValueError(
+                "agent_backend must be one of: " + ", ".join(sorted(allowed))
+            )
+        return cleaned
+
+    @field_validator("backend_args")
+    @classmethod
+    def backend_args_must_not_contain_empty_values(cls, value: list[str]) -> list[str]:
+        if any(not str(item).strip() for item in value):
+            raise ValueError("backend_args cannot contain empty values")
+        return [str(item).strip() for item in value]
 
     @field_validator("allowed_paths")
     @classmethod

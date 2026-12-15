@@ -74,6 +74,7 @@ class AgentResult(BaseModel):
     test: TestResult
     cost: CostInfo | None = None
     sandbox: Literal["local", "docker"] = "local"
+    backend: str = "api"
     model_name: str = ""
     attempted_models: list[str] = []
     error: str | None = None

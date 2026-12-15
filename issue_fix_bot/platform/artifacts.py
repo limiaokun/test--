@@ -173,6 +173,7 @@ def summarize_from_artifacts(
         "test": None,
         "exit_status": None,
         "agent_status": None,
+        "backend": None,
     }
     art = store.get_task_artifact(task_id=task_id, kind="agent_result")
     if art is None:
@@ -188,6 +189,7 @@ def summarize_from_artifacts(
         return summary
     summary["agent_status"] = data.get("status")
     summary["exit_status"] = data.get("exit_status")
+    summary["backend"] = data.get("backend")
     cost = data.get("cost")
     if isinstance(cost, dict):
         summary["cost"] = {

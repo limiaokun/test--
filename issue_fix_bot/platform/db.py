@@ -674,6 +674,7 @@ CREATE TABLE IF NOT EXISTS provider_configs (
   daily_cost_limit REAL,
   max_steps INTEGER,
   timeout_seconds INTEGER,
+  agent_backend TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -966,6 +967,13 @@ class PlatformDB:
             conn.execute("ALTER TABLE tasks ADD COLUMN github_run_id INTEGER")
         if "github_run_url" not in cols:
             conn.execute("ALTER TABLE tasks ADD COLUMN github_run_url TEXT")
+
+        provider_cols = {
+            row[1]
+            for row in conn.execute("PRAGMA table_info(provider_configs)").fetchall()
+        }
+        if "agent_backend" not in provider_cols:
+            conn.execute("ALTER TABLE provider_configs ADD COLUMN agent_backend TEXT")
 
         # projects + repositories.project_id (existing DBs created before P1)
         conn.execute(

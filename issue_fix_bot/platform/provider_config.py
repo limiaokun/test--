@@ -64,6 +64,7 @@ def provider_public_dict(
             "daily_cost_limit": None,
             "max_steps": None,
             "timeout_seconds": None,
+            "agent_backend": None,
         }
     plaintext = None
     if row.api_key_encrypted:
@@ -80,6 +81,7 @@ def provider_public_dict(
         "daily_cost_limit": row.daily_cost_limit,
         "max_steps": row.max_steps,
         "timeout_seconds": row.timeout_seconds,
+        "agent_backend": row.agent_backend,
     }
 
 
@@ -126,6 +128,23 @@ def upsert_from_payload(
     else:
         fallback_json = "[]"
 
+    agent_backend_raw = payload.get("agent_backend")
+    allowed_backends = {
+        "api",
+        "claude-code",
+        "codex",
+        "cursor-agent",
+        "deepseek-harness",
+    }
+    if agent_backend_raw is not None:
+        agent_backend = str(agent_backend_raw).strip().lower() or None
+        if agent_backend is not None and agent_backend not in allowed_backends:
+            raise ValueError("unknown agent_backend")
+    elif existing:
+        agent_backend = existing.agent_backend
+    else:
+        agent_backend = None
+
     mode_models = payload.get("mode_models")
     if isinstance(mode_models, dict):
         cleaned = {
@@ -167,6 +186,7 @@ def upsert_from_payload(
         timeout_seconds=_num(
             "timeout_seconds", existing.timeout_seconds if existing else None
         ),  # type: ignore[arg-type]
+        agent_backend=agent_backend,
     )
 
 
@@ -194,6 +214,8 @@ def merge_provider_into_payload(
         out["max_steps"] = row.max_steps
     if row.timeout_seconds is not None and "timeout_seconds" not in out:
         out["timeout_seconds"] = row.timeout_seconds
+    if row.agent_backend and "agent_backend" not in out:
+        out["agent_backend"] = row.agent_backend
     return out
 
 
@@ -251,13 +273,17 @@ def maybe_apply_platform_provider_env(
                 return
             tid = int(row["tenant_id"])
         cfg = store.get_provider_config(tid)
-        if cfg is None or not cfg.api_key_encrypted:
+        if cfg is None:
+            return
+        target = os.environ if env is None else env
+        if cfg.agent_backend and not (target.get("ISSUE_FIX_BOT_AGENT_BACKEND") or "").strip():
+            target["ISSUE_FIX_BOT_AGENT_BACKEND"] = cfg.agent_backend
+        if not cfg.api_key_encrypted:
             return
         key = decrypt_secret(cfg.api_key_encrypted, secret=settings.config_secret)
         if not key:
             return
         env_key = _PROVIDER_ENV_KEYS.get(cfg.provider.lower(), "OPENAI_API_KEY")
-        target = os.environ if env is None else env
         if not (target.get(env_key) or "").strip():
             target[env_key] = key
         if cfg.api_base_url and not (target.get("OPENAI_API_BASE") or "").strip():

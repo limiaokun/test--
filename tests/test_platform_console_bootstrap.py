@@ -9,6 +9,7 @@ from issue_fix_bot.platform.db import PlatformDB, default_db_path
 from issue_fix_bot.platform.http_api import handle_platform_request
 from issue_fix_bot.platform.session import build_set_cookie
 from issue_fix_bot.platform.store import PlatformStore
+from issue_fix_bot.backends.base import RuntimeDescriptor
 
 
 def _write_fleet(tmp_path: Path) -> None:
@@ -243,3 +244,61 @@ def test_repositories_include_task_stats(tmp_path: Path) -> None:
     assert repos["alice/demo"]["last_task_at"]
     assert repos["alice/other"]["task_count"] == 1
     assert repos["alice/other"]["active_task_count"] == 1
+
+
+def test_runtime_endpoint_lists_backends(tmp_path: Path, monkeypatch) -> None:
+    import json
+
+    settings, store, env = _settings(tmp_path)
+    headers, _user, _tenant = _auth(settings, store)
+    fake = [
+        RuntimeDescriptor(
+            id="api",
+            label="API 模型",
+            kind="api",
+            command=None,
+            detected=True,
+            runnable=True,
+            notes="api",
+        ),
+        RuntimeDescriptor(
+            id="claude-code",
+            label="Claude Code",
+            kind="cli",
+            command="/usr/bin/claude",
+            detected=True,
+            runnable=True,
+            version="2.1.0",
+            notes="local",
+        ),
+    ]
+    monkeypatch.setattr(
+        "issue_fix_bot.backends.detect_runtimes",
+        lambda **kwargs: fake,
+    )
+    resp = _get(settings, store, env, headers, "/api/runtimes", tmp_path)
+    assert resp.status == 200
+    runtimes = json.loads(resp.body)["runtimes"]
+    assert [row["id"] for row in runtimes] == ["api", "claude-code"]
+    assert runtimes[1]["version"] == "2.1.0"
+
+
+def test_provider_config_persists_agent_backend(tmp_path: Path) -> None:
+    from issue_fix_bot.platform.provider_config import upsert_from_payload
+
+    settings, store, env = _settings(tmp_path)
+    headers, _user, tenant = _auth(settings, store)
+    row = upsert_from_payload(
+        store,
+        tenant_id=tenant.id,
+        payload={"agent_backend": "claude-code"},
+        config_secret=settings.config_secret,
+    )
+    assert row.agent_backend == "claude-code"
+    row = upsert_from_payload(
+        store,
+        tenant_id=tenant.id,
+        payload={"agent_backend": "api"},
+        config_secret=settings.config_secret,
+    )
+    assert row.agent_backend == "api"

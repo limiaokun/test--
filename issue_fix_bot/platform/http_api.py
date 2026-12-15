@@ -3771,6 +3771,18 @@ def _handle_platform_request_body(
         )
 
     # --- overview (dashboard / costs / monitoring) ---
+    if method == "GET" and route == "/api/runtimes":
+        denied = require_user(ctx)
+        if denied:
+            return denied
+        from issue_fix_bot.backends import detect_runtimes
+
+        runtimes = detect_runtimes()
+        return PlatformResponse(
+            200,
+            _json_bytes({"runtimes": [item.to_dict() for item in runtimes]}),
+        )
+
     if method == "GET" and route == "/api/console/bootstrap":
         denied = require_user(ctx)
         if denied:
