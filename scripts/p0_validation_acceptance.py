@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# ruff: noqa: E402
 """Strict P0 Validation Center acceptance harness.
 
 Does NOT mock Queue/Worker/persistence. Injects isolated P0 demo cases only
@@ -422,7 +423,10 @@ def run_acceptance(tmp: Path, out_dir: Path) -> dict[str, Any]:
             "P0-004",
             "成功用例真实执行并通过",
             "PASSED",
-            f"run_id={run['id']}, duration_ms={db['case_runs'][0]['duration_ms']}, wall_s={elapsed:.3f}",
+            (
+                f"run_id={run['id']}, duration_ms={db['case_runs'][0]['duration_ms']}, "
+                f"wall_s={elapsed:.3f}"
+            ),
             run_id=run["id"],
             db=db,
         )
@@ -582,7 +586,10 @@ def run_acceptance(tmp: Path, out_dir: Path) -> dict[str, Any]:
             "P0-008a",
             "取消 QUEUED 任务并杀死 queue job",
             "PASSED",
-            f"run={queued.id}, job {job_before.status}->{job_after.status}, process_after={ok}/{reason}",
+            (
+                f"run={queued.id}, job {job_before.status}->{job_after.status}, "
+                f"process_after={ok}/{reason}"
+            ),
         )
     except Exception as exc:  # noqa: BLE001
         _record(
@@ -630,7 +637,9 @@ def run_acceptance(tmp: Path, out_dir: Path) -> dict[str, Any]:
         statuses = [cr["status"] for cr in db["case_runs"]]
         # Cooperative cancel: if cancel arrives during long case, long case may still PASS
         # then remaining skipped; or if between cases, long becomes CANCELLED.
-        mid_case_interrupted = any(s == "CANCELLED" for s in statuses) and finished.status == "CANCELLED"
+        mid_case_interrupted = (
+            any(s == "CANCELLED" for s in statuses) and finished.status == "CANCELLED"
+        )
         only_db_flag = finished.cancel_requested and finished.status == "PASSED"
         if mid_case_interrupted and not only_db_flag:
             _record(
@@ -653,7 +662,10 @@ def run_acceptance(tmp: Path, out_dir: Path) -> dict[str, Any]:
                 "P0-008b",
                 "运行中取消（用例间协作式）",
                 "FAILED",
-                f"expected CANCELLED, got {finished.status}, cases={statuses}, cancel_done={cancel_done}",
+                (
+                    f"expected CANCELLED, got {finished.status}, "
+                    f"cases={statuses}, cancel_done={cancel_done}"
+                ),
             )
     except Exception as exc:  # noqa: BLE001
         _record(
@@ -710,7 +722,8 @@ def run_acceptance(tmp: Path, out_dir: Path) -> dict[str, Any]:
                 "P0-008c",
                 "单用例执行中取消（进程级）",
                 "FAILED",
-                "SEVERE: cancel_requested=True but run finished PASSED — cancel is DB-flag only for in-case execution",
+                "SEVERE: cancel_requested=True but run finished PASSED — "
+                "cancel is DB-flag only for in-case execution",
                 final_status=final.status,
                 cancel_requested=final.cancel_requested,
                 summary=final.summary,
@@ -927,19 +940,26 @@ def run_acceptance(tmp: Path, out_dir: Path) -> dict[str, Any]:
     # ---------- P0-013 timeout ----------
     try:
         # Search code path: TIMEOUT is referenced in status sets but never assigned by runner.
-        from issue_fix_bot.platform.validation import runner as runner_mod
         import inspect
+
+        from issue_fix_bot.platform.validation import runner as runner_mod
 
         src = inspect.getsource(runner_mod)
         assigns_timeout = 'status = "TIMEOUT"' in src or 'final_status = "TIMEOUT"' in src
         if assigns_timeout:
-            _record("P0-013", "测试超时", "NOT_RUN", "TIMEOUT path exists but no demo case exercised")
+            _record(
+                "P0-013",
+                "测试超时",
+                "NOT_RUN",
+                "TIMEOUT path exists but no demo case exercised",
+            )
         else:
             _record(
                 "P0-013",
                 "测试超时",
                 "FAILED",
-                "TIMEOUT appears in schema/status vocabulary but runner never sets TIMEOUT; no timeout enforcement found",
+                "TIMEOUT appears in schema/status vocabulary but runner never sets TIMEOUT; "
+                "no timeout enforcement found",
             )
     except Exception as exc:  # noqa: BLE001
         _record("P0-013", "测试超时", "FAILED", f"{type(exc).__name__}: {exc}")
@@ -1107,7 +1127,8 @@ def run_acceptance(tmp: Path, out_dir: Path) -> dict[str, Any]:
         "P0-UI-SYNC",
         "前端默认是否走 Queue/Worker",
         "FAILED" if frontend_sync else "PASSED",
-        "前端 ValidationOverview/TestSuites/TestCases 均传 sync:true，UI 点击运行绕过 Queue/Worker。"
+        "前端 ValidationOverview/TestSuites/TestCases 均传 sync:true，"
+        "UI 点击运行绕过 Queue/Worker。"
         "异步链路仅在 API sync=false + worker 时存在。",
     )
 
@@ -1116,7 +1137,8 @@ def run_acceptance(tmp: Path, out_dir: Path) -> dict[str, Any]:
         "P0-011-ENV",
         "测试环境不可用标记 BLOCKED",
         "FAILED",
-        "environment check API always returns ok=True stubs; runner does not gate on environment.status; "
+        "environment check API always returns ok=True stubs; "
+        "runner does not gate on environment.status; "
         "no BLOCKED path for unavailable environment demonstrated",
     )
 

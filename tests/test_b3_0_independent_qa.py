@@ -88,7 +88,7 @@ def test_qa01_fresh_db_has_b3_tables(tmp_path: Path) -> None:
     ):
         assert t in tables
     # UNIQUE on outbox idempotency_key
-    idx = conn.execute("PRAGMA index_list(execution_outbox)").fetchall()
+    conn.execute("PRAGMA index_list(execution_outbox)").fetchall()
     # Also verify via failed insert later; check sql contains UNIQUE
     assert "idempotency_key TEXT NOT NULL UNIQUE" in B3_0_SCHEMA_SQL
     # dispatcher seeded
@@ -139,16 +139,15 @@ def test_qa01_outbox_unique_is_database_level(tmp_path: Path) -> None:
     repo.insert_outbox(
         idempotency_key="uniq-a", delivery_id="d1", execution_id=execution_id
     )
-    with pytest.raises(sqlite3.IntegrityError):
-        with store.db.connect() as conn:
-            conn.execute(
-                "INSERT INTO execution_outbox "
-                "(id, idempotency_key, delivery_id, execution_id, status, "
-                "created_at, updated_at) VALUES ('obx_x','uniq-a','d2',?, 'pending', "
-                "'t','t')",
-                (execution_id,),
-            )
-            conn.commit()
+    with pytest.raises(sqlite3.IntegrityError), store.db.connect() as conn:
+        conn.execute(
+            "INSERT INTO execution_outbox "
+            "(id, idempotency_key, delivery_id, execution_id, status, "
+            "created_at, updated_at) VALUES ('obx_x','uniq-a','d2',?, 'pending', "
+            "'t','t')",
+            (execution_id,),
+        )
+        conn.commit()
 
 
 def test_qa01_workspace_key_primary_unique(tmp_path: Path) -> None:
@@ -156,15 +155,14 @@ def test_qa01_workspace_key_primary_unique(tmp_path: Path) -> None:
     repo = B3Repository(store.db)
     tenant_id, _ = _seed(store)
     repo.upsert_workspace(workspace_key="ws/stable", tenant_id=tenant_id)
-    with pytest.raises(sqlite3.IntegrityError):
-        with store.db.connect() as conn:
-            conn.execute(
-                "INSERT INTO workspaces "
-                "(workspace_key, tenant_id, status, created_at, updated_at) "
-                "VALUES ('ws/stable', ?, 'WRITABLE', 't', 't')",
-                (tenant_id,),
-            )
-            conn.commit()
+    with pytest.raises(sqlite3.IntegrityError), store.db.connect() as conn:
+        conn.execute(
+            "INSERT INTO workspaces "
+            "(workspace_key, tenant_id, status, created_at, updated_at) "
+            "VALUES ('ws/stable', ?, 'WRITABLE', 't', 't')",
+            (tenant_id,),
+        )
+        conn.commit()
 
 
 # ---------- QA-02 Attempt / Tool ops ----------
@@ -195,16 +193,15 @@ def test_qa02_attempt_fields_and_tool_fk(tmp_path: Path) -> None:
     assert top.attempt_generation == 3
     assert top.workspace_key == "ws/k"
     # missing attempt FK
-    with pytest.raises(sqlite3.IntegrityError):
-        with store.db.connect() as conn:
-            conn.execute(
-                "INSERT INTO tool_operations "
-                "(id, tenant_id, attempt_id, attempt_generation, op_type, status, "
-                "created_at) VALUES ('top_bad', ?, 'att_missing', 1, 'shell', "
-                "'PENDING', 't')",
-                (tenant_id,),
-            )
-            conn.commit()
+    with pytest.raises(sqlite3.IntegrityError), store.db.connect() as conn:
+        conn.execute(
+            "INSERT INTO tool_operations "
+            "(id, tenant_id, attempt_id, attempt_generation, op_type, status, "
+            "created_at) VALUES ('top_bad', ?, 'att_missing', 1, 'shell', "
+            "'PENDING', 't')",
+            (tenant_id,),
+        )
+        conn.commit()
     # duplicate generation
     with pytest.raises(sqlite3.IntegrityError):
         repo.create_execution_attempt(

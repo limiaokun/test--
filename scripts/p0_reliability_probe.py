@@ -312,10 +312,9 @@ def probe_concurrent_idempotency(tmp: Path) -> ProbeResult:
     # Strict: only one run row created for this burst (all 10 map to it)
     only_one_row = conn_count == 1
 
-    if same_id and one_active and only_one_row and not errors:
-        status = "PASSED"
-    else:
-        status = "FAILED"
+    status = (
+        "PASSED" if same_id and one_active and only_one_row and not errors else "FAILED"
+    )
 
     return ProbeResult(
         id="REL-IDEMPOTENCY-CONCURRENT-10",
