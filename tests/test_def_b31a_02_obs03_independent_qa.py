@@ -53,8 +53,7 @@ def _boot(tmp: Path):
     tmp.mkdir(parents=True, exist_ok=True)
     (tmp / ".github").mkdir(parents=True, exist_ok=True)
     (tmp / ".github" / "issue-fix-bot.fleet.yml").write_text(
-        "require_allowlist: false\nqueue_enabled: true\n"
-        "queue_directory: .issue-fix-bot/queue\n",
+        "require_allowlist: false\nqueue_enabled: true\nqueue_directory: .issue-fix-bot/queue\n",
         encoding="utf-8",
     )
     env = {
@@ -77,9 +76,7 @@ def _auth(settings, store):
     tenant = store.primary_tenant_for_user(user.id)
     assert tenant is not None
     session = store.create_session(user_id=user.id, tenant_id=tenant.id)
-    cookie = build_set_cookie(
-        settings=settings, session_id=session.id, max_age_seconds=3600
-    )
+    cookie = build_set_cookie(settings=settings, session_id=session.id, max_age_seconds=3600)
     return {"Cookie": cookie.split(";", 1)[0]}, user, tenant
 
 
@@ -281,9 +278,7 @@ def _assert_reject_invariants(
     assert "feat.txt" not in _tree_fp(ws)
     assert not (ws / "feat.txt").exists()
 
-    patches = store.list_integration_patches(
-        tenant_id=tenant.id, integration_run_id=run.id
-    )
+    patches = store.list_integration_patches(tenant_id=tenant.id, integration_run_id=run.id)
     assert patches
     assert all(p.status == "PENDING" for p in patches)
     assert all(p.status != "APPLIED" for p in patches)
@@ -292,9 +287,7 @@ def _assert_reject_invariants(
     # (draft may not exist; ensure no APPLIED-linked success path)
     # Attempt / execution unchanged toward apply
     if expected_execution_id:
-        ex = store.get_agent_execution(
-            tenant_id=tenant.id, execution_id=expected_execution_id
-        )
+        ex = store.get_agent_execution(tenant_id=tenant.id, execution_id=expected_execution_id)
         assert ex is not None
 
     denies_store = _deny_audits_store(store, tenant.id, run.id)
@@ -315,9 +308,7 @@ def _assert_reject_invariants(
     # success apply audit must not exist for this run
     success = [
         a
-        for a in store.list_audit_logs(
-            tenant_id=tenant.id, action="integration.apply", limit=50
-        )
+        for a in store.list_audit_logs(tenant_id=tenant.id, action="integration.apply", limit=50)
         if a.resource_id == run.id
     ]
     assert success == []
@@ -327,8 +318,8 @@ def _assert_reject_invariants(
 
 
 def test_ind_def02_http_and_public_deny_audit(tmp_path: Path) -> None:
-    settings, store, env, headers, user, tenant, plan, run, ex, task_id = (
-        _approved_run(tmp_path / "http")
+    settings, store, env, headers, user, tenant, plan, run, ex, task_id = _approved_run(
+        tmp_path / "http"
     )
     _add_pending(store, tenant=tenant, run=run, ex=ex, task_id=task_id)
     _seed_artifact(store, tmp_path / "http", task_id, _MIN_PATCH.encode())
@@ -355,8 +346,8 @@ def test_ind_def02_http_and_public_deny_audit(tmp_path: Path) -> None:
     )
 
     # Public function path (separate run)
-    settings2, store2, env2, headers2, user2, tenant2, plan2, run2, ex2, task2 = (
-        _approved_run(tmp_path / "public")
+    settings2, store2, env2, headers2, user2, tenant2, plan2, run2, ex2, task2 = _approved_run(
+        tmp_path / "public"
     )
     _add_pending(store2, tenant=tenant2, run=run2, ex=ex2, task_id=task2)
     _seed_artifact(store2, tmp_path / "public", task2, _MIN_PATCH.encode())
@@ -379,9 +370,7 @@ def test_ind_def02_http_and_public_deny_audit(tmp_path: Path) -> None:
 
 
 def test_ind_def02_single_audit_no_duplicate(tmp_path: Path) -> None:
-    settings, store, env, headers, user, tenant, plan, run, ex, task_id = (
-        _approved_run(tmp_path)
-    )
+    settings, store, env, headers, user, tenant, plan, run, ex, task_id = _approved_run(tmp_path)
     _add_pending(store, tenant=tenant, run=run, ex=ex, task_id=task_id)
     _seed_artifact(store, tmp_path, task_id, _MIN_PATCH.encode())
     with pytest.raises(ValueError, match="artifact_gate_rejected"):
@@ -397,9 +386,7 @@ def test_ind_def02_single_audit_no_duplicate(tmp_path: Path) -> None:
 
 
 def test_ind_def02_audit_failure_cannot_fake_success(tmp_path: Path, monkeypatch) -> None:
-    settings, store, env, headers, user, tenant, plan, run, ex, task_id = (
-        _approved_run(tmp_path)
-    )
+    settings, store, env, headers, user, tenant, plan, run, ex, task_id = _approved_run(tmp_path)
     _add_pending(store, tenant=tenant, run=run, ex=ex, task_id=task_id)
     _seed_artifact(store, tmp_path, task_id, _MIN_PATCH.encode())
 
@@ -415,9 +402,7 @@ def test_ind_def02_audit_failure_cannot_fake_success(tmp_path: Path, monkeypatch
             repo_root=tmp_path,
             actor_user_id=user.id,
         )
-    patches = store.list_integration_patches(
-        tenant_id=tenant.id, integration_run_id=run.id
-    )
+    patches = store.list_integration_patches(tenant_id=tenant.id, integration_run_id=run.id)
     assert all(p.status != "APPLIED" for p in patches)
     assert not (integration_workspace_root(tmp_path, run.id) / "feat.txt").exists()
 
@@ -426,9 +411,7 @@ def test_ind_def02_audit_failure_cannot_fake_success(tmp_path: Path, monkeypatch
 
 
 def test_ind_obs03_locked_path_runtime_reject(tmp_path: Path) -> None:
-    settings, store, env, headers, user, tenant, plan, run, ex, task_id = (
-        _approved_run(tmp_path)
-    )
+    settings, store, env, headers, user, tenant, plan, run, ex, task_id = _approved_run(tmp_path)
     _add_pending(store, tenant=tenant, run=run, ex=ex, task_id=task_id)
     _seed_artifact(store, tmp_path, task_id, _MIN_PATCH.encode())
     # Static supplement
@@ -438,9 +421,7 @@ def test_ind_obs03_locked_path_runtime_reject(tmp_path: Path) -> None:
         apply_integration_patches.__wrapped__
         if hasattr(apply_integration_patches, "__wrapped__")
         else apply_integration_patches
-    ) or "_apply_integration_patches_locked" in inspect.getsource(
-        apply_integration_patches
-    )
+    ) or "_apply_integration_patches_locked" in inspect.getsource(apply_integration_patches)
 
     with pytest.raises(ValueError, match="artifact_gate_rejected"):
         _apply_integration_patches_locked(
@@ -458,12 +439,8 @@ def test_ind_obs03_locked_path_runtime_reject(tmp_path: Path) -> None:
 
 def test_ind_obs03_locked_still_requires_b2_policy(tmp_path: Path) -> None:
     """Valid triple but cancelled decision → policy deny on locked path; no APPLIED."""
-    settings, store, env, headers, user, tenant, plan, run, ex, task_id = (
-        _approved_run(tmp_path)
-    )
-    aid, gen = bind_succeeded_delivery_attempt(
-        store, tenant_id=tenant.id, execution_id=ex.id
-    )
+    settings, store, env, headers, user, tenant, plan, run, ex, task_id = _approved_run(tmp_path)
+    aid, gen = bind_succeeded_delivery_attempt(store, tenant_id=tenant.id, execution_id=ex.id)
     _add_pending(
         store,
         tenant=tenant,
@@ -477,12 +454,8 @@ def test_ind_obs03_locked_still_requires_b2_policy(tmp_path: Path) -> None:
     decisions = store.list_decisions(tenant_id=tenant.id, plan_id=plan.id, limit=10)
     assert decisions
     with store.db.connect() as conn:
-        conn.execute(
-            "UPDATE decisions SET status='CANCELLED' WHERE id=?", (decisions[0].id,)
-        )
-        conn.execute(
-            "UPDATE development_plans SET status='CANCELLED' WHERE id=?", (plan.id,)
-        )
+        conn.execute("UPDATE decisions SET status='CANCELLED' WHERE id=?", (decisions[0].id,))
+        conn.execute("UPDATE development_plans SET status='CANCELLED' WHERE id=?", (plan.id,))
         conn.commit()
 
     with pytest.raises(ValueError) as ei:
@@ -503,9 +476,7 @@ def test_ind_obs03_locked_still_requires_b2_policy(tmp_path: Path) -> None:
         "plan_not_executable",
         "decision_stale_plan_version",
     }
-    patches = store.list_integration_patches(
-        tenant_id=tenant.id, integration_run_id=run.id
-    )
+    patches = store.list_integration_patches(tenant_id=tenant.id, integration_run_id=run.id)
     assert all(p.status != "APPLIED" for p in patches)
     assert not (integration_workspace_root(tmp_path, run.id) / "feat.txt").exists()
 
@@ -531,9 +502,7 @@ def test_ind_obs03_locked_still_requires_b2_policy(tmp_path: Path) -> None:
     ],
 )
 def test_ind_matrix_reject_scenarios(tmp_path: Path, scenario: str) -> None:
-    settings, store, env, headers, user, tenant, plan, run, ex, task_id = (
-        _approved_run(tmp_path)
-    )
+    settings, store, env, headers, user, tenant, plan, run, ex, task_id = _approved_run(tmp_path)
     _seed_artifact(store, tmp_path, task_id, _MIN_PATCH.encode())
     ws = integration_workspace_root(tmp_path, run.id)
     before = _tree_fp(ws)
@@ -548,16 +517,10 @@ def test_ind_matrix_reject_scenarios(tmp_path: Path, scenario: str) -> None:
             )
             conn.commit()
     elif scenario == "missing_attempt_id":
-        _add_pending(
-            store, tenant=tenant, run=run, ex=ex, task_id=task_id, attempt_generation=1
-        )
+        _add_pending(store, tenant=tenant, run=run, ex=ex, task_id=task_id, attempt_generation=1)
     elif scenario == "missing_generation":
-        aid, _ = bind_succeeded_delivery_attempt(
-            store, tenant_id=tenant.id, execution_id=ex.id
-        )
-        _add_pending(
-            store, tenant=tenant, run=run, ex=ex, task_id=task_id, attempt_id=aid
-        )
+        aid, _ = bind_succeeded_delivery_attempt(store, tenant_id=tenant.id, execution_id=ex.id)
+        _add_pending(store, tenant=tenant, run=run, ex=ex, task_id=task_id, attempt_id=aid)
     elif scenario == "execution_mismatch":
         other = store.create_agent_execution(
             tenant_id=tenant.id,
@@ -580,9 +543,7 @@ def test_ind_matrix_reject_scenarios(tmp_path: Path, scenario: str) -> None:
             attempt_generation=gen,
         )
     elif scenario == "wrong_generation":
-        aid, gen = bind_succeeded_delivery_attempt(
-            store, tenant_id=tenant.id, execution_id=ex.id
-        )
+        aid, gen = bind_succeeded_delivery_attempt(store, tenant_id=tenant.id, execution_id=ex.id)
         _add_pending(
             store,
             tenant=tenant,
@@ -626,9 +587,7 @@ def test_ind_matrix_reject_scenarios(tmp_path: Path, scenario: str) -> None:
             attempt_generation=1,
             workspace_key=ws_key,
         )
-        claim_attempt(
-            store.db, attempt_id=att.id, expected_generation=1, worker_id="w"
-        )
+        claim_attempt(store.db, attempt_id=att.id, expected_generation=1, worker_id="w")
         mark_attempt_running(store.db, attempt_id=att.id, expected_generation=1)
         terminal = status_map[scenario]
         if terminal in {"FAILED", "CANCELLED", "TIMED_OUT", "STOP_FAILED"}:
@@ -641,8 +600,7 @@ def test_ind_matrix_reject_scenarios(tmp_path: Path, scenario: str) -> None:
         elif terminal == "RECLAIMING":
             with store.db.connect() as conn:
                 conn.execute(
-                    "UPDATE execution_attempts SET status='RECLAIMING', tools_armed=0 "
-                    "WHERE id=?",
+                    "UPDATE execution_attempts SET status='RECLAIMING', tools_armed=0 WHERE id=?",
                     (att.id,),
                 )
                 conn.commit()
@@ -671,12 +629,8 @@ def test_ind_matrix_reject_scenarios(tmp_path: Path, scenario: str) -> None:
 
 
 def test_ind_matrix_valid_succeeded_applies(tmp_path: Path) -> None:
-    settings, store, env, headers, user, tenant, plan, run, ex, task_id = (
-        _approved_run(tmp_path)
-    )
-    aid, gen = bind_succeeded_delivery_attempt(
-        store, tenant_id=tenant.id, execution_id=ex.id
-    )
+    settings, store, env, headers, user, tenant, plan, run, ex, task_id = _approved_run(tmp_path)
+    aid, gen = bind_succeeded_delivery_attempt(store, tenant_id=tenant.id, execution_id=ex.id)
     _add_pending(
         store,
         tenant=tenant,
@@ -698,9 +652,7 @@ def test_ind_matrix_valid_succeeded_applies(tmp_path: Path) -> None:
     feat = integration_workspace_root(tmp_path, run.id) / "feat.txt"
     assert feat.is_file()
     assert feat.read_text(encoding="utf-8").startswith("feature-line-A")
-    patches = store.list_integration_patches(
-        tenant_id=tenant.id, integration_run_id=run.id
-    )
+    patches = store.list_integration_patches(tenant_id=tenant.id, integration_run_id=run.id)
     assert any(p.status == "APPLIED" for p in patches)
     assert _deny_audits_store(store, tenant.id, run.id) == []
     att = B3Repository(store.db).get_execution_attempt(aid)
@@ -713,9 +665,11 @@ def test_ind_matrix_valid_succeeded_applies(tmp_path: Path) -> None:
 def test_ind_def01_still_no_bypass_param() -> None:
     sig = inspect.signature(apply_integration_patches)
     assert "enforce_b3_artifact_gate" not in sig.parameters
-    src = inspect.getsource(apply_integration_patches) + inspect.getsource(
-        _apply_integration_patches_locked
-    ) + inspect.getsource(_enforce_apply_gates)
+    src = (
+        inspect.getsource(apply_integration_patches)
+        + inspect.getsource(_apply_integration_patches_locked)
+        + inspect.getsource(_enforce_apply_gates)
+    )
     assert "enforce_b3_artifact_gate" not in src
     assert "assert_artifacts_deliverable" in inspect.getsource(_enforce_apply_gates)
     assert "assert_patch_apply_allowed" in inspect.getsource(_enforce_apply_gates)

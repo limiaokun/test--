@@ -71,10 +71,7 @@ def test_qa01_fresh_db_has_b3_tables(tmp_path: Path) -> None:
     assert B3_0_MIGRATION_ID in result["after"]["applied"]
     conn = sqlite3.connect(db)
     tables = {
-        r[0]
-        for r in conn.execute(
-            "SELECT name FROM sqlite_master WHERE type='table'"
-        ).fetchall()
+        r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
     }
     for t in (
         "execution_attempts",
@@ -113,9 +110,7 @@ def test_qa01_upgrade_preserves_execution(tmp_path: Path) -> None:
             "dispatcher_singleton",
         ):
             conn.execute(f"DROP TABLE IF EXISTS {t}")
-        conn.execute(
-            "DELETE FROM schema_migrations WHERE id=?", (B3_0_MIGRATION_ID,)
-        )
+        conn.execute("DELETE FROM schema_migrations WHERE id=?", (B3_0_MIGRATION_ID,))
         conn.commit()
     assert B3_0_MIGRATION_ID in migration_status(store.db.path).pending
     result = upgrade_database(store.db.path, do_backup=False)
@@ -136,9 +131,7 @@ def test_qa01_outbox_unique_is_database_level(tmp_path: Path) -> None:
     store = _store(tmp_path)
     repo = B3Repository(store.db)
     tenant_id, execution_id = _seed(store)
-    repo.insert_outbox(
-        idempotency_key="uniq-a", delivery_id="d1", execution_id=execution_id
-    )
+    repo.insert_outbox(idempotency_key="uniq-a", delivery_id="d1", execution_id=execution_id)
     with pytest.raises(sqlite3.IntegrityError), store.db.connect() as conn:
         conn.execute(
             "INSERT INTO execution_outbox "
@@ -222,9 +215,7 @@ def test_qa03_dispatcher_fence_and_conditional_outbox(tmp_path: Path) -> None:
     assert d0.fence_token == 0 and d0.id == "default"
     d1 = repo.bump_dispatcher_fence_for_test(owner="owner-a")
     assert d1.fence_token == 1
-    ob = repo.insert_outbox(
-        idempotency_key="ob-cond", delivery_id="del", execution_id=execution_id
-    )
+    ob = repo.insert_outbox(idempotency_key="ob-cond", delivery_id="del", execution_id=execution_id)
     ok, _ = repo.update_outbox_status_conditional(
         OutboxStatusUpdate(
             outbox_id=ob.id,

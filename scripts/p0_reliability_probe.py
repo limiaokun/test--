@@ -32,9 +32,7 @@ def _tmp_settings(tmp: Path):
     github = tmp / ".github"
     github.mkdir(exist_ok=True)
     (github / "issue-fix-bot.fleet.yml").write_text(
-        "require_allowlist: false\n"
-        "queue_enabled: true\n"
-        "queue_directory: .issue-fix-bot/queue\n",
+        "require_allowlist: false\nqueue_enabled: true\nqueue_directory: .issue-fix-bot/queue\n",
         encoding="utf-8",
     )
     env = {
@@ -177,9 +175,7 @@ def probe_noncooperative_cancel(tmp: Path) -> ProbeResult:
             break
         time.sleep(0.05)
 
-    cancelled = request_cancel(
-        store, tenant_id=tenant.id, run_id=run.id, repo_root=tmp
-    )
+    cancelled = request_cancel(store, tenant_id=tenant.id, run_id=run.id, repo_root=tmp)
     cancel_api_status = cancelled.status
     cancel_requested = cancelled.cancel_requested
 
@@ -194,9 +190,7 @@ def probe_noncooperative_cancel(tmp: Path) -> ProbeResult:
     side_effect_exists = side_effect.exists()
     late_markers = list(tmp.glob("**/*late_side_effect.txt"))
     cleanup_markers = list(
-        (tmp / ".issue-fix-bot" / "validation-evidence" / run.id).glob(
-            "**/cleanup_called.txt"
-        )
+        (tmp / ".issue-fix-bot" / "validation-evidence" / run.id).glob("**/cleanup_called.txt")
         if (tmp / ".issue-fix-bot" / "validation-evidence" / run.id).exists()
         else []
     )
@@ -234,11 +228,7 @@ def probe_noncooperative_cancel(tmp: Path) -> ProbeResult:
             "interpretation": (
                 "DB 状态诚实（CANCELLED / passed=0），但后台线程在标记取消后仍写出副作用"
                 if thread_residual and status_ok
-                else (
-                    "状态或结果不正确"
-                    if not status_ok
-                    else "无观察到取消后副作用"
-                )
+                else ("状态或结果不正确" if not status_ok else "无观察到取消后副作用")
             ),
             "code_refs": [
                 "issue_fix_bot/platform/validation/runner.py:_run_with_timeout",
@@ -312,9 +302,7 @@ def probe_concurrent_idempotency(tmp: Path) -> ProbeResult:
     # Strict: only one run row created for this burst (all 10 map to it)
     only_one_row = conn_count == 1
 
-    status = (
-        "PASSED" if same_id and one_active and only_one_row and not errors else "FAILED"
-    )
+    status = "PASSED" if same_id and one_active and only_one_row and not errors else "FAILED"
 
     return ProbeResult(
         id="REL-IDEMPOTENCY-CONCURRENT-10",
@@ -325,9 +313,7 @@ def probe_concurrent_idempotency(tmp: Path) -> ProbeResult:
             "unique_count": len(unique_ids),
             "active_run_ids": active_ids,
             "active_count": len(active_ids),
-            "suite_run_rows": [
-                {"id": r[0], "status": r[1]} for r in (all_suite_runs or [])
-            ],
+            "suite_run_rows": [{"id": r[0], "status": r[1]} for r in (all_suite_runs or [])],
             "suite_run_row_count": conn_count,
             "errors": errors,
             "code_refs": [

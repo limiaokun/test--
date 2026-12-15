@@ -69,9 +69,7 @@ def _write_fleet(tmp: Path) -> None:
     github = tmp / ".github"
     github.mkdir(exist_ok=True)
     (github / "issue-fix-bot.fleet.yml").write_text(
-        "require_allowlist: false\n"
-        "queue_enabled: true\n"
-        "queue_directory: .issue-fix-bot/queue\n",
+        "require_allowlist: false\nqueue_enabled: true\nqueue_directory: .issue-fix-bot/queue\n",
         encoding="utf-8",
     )
 
@@ -98,9 +96,7 @@ def _auth(settings, store):
     tenant = store.primary_tenant_for_user(user.id)
     assert tenant is not None
     session = store.create_session(user_id=user.id, tenant_id=tenant.id)
-    cookie = build_set_cookie(
-        settings=settings, session_id=session.id, max_age_seconds=3600
-    )
+    cookie = build_set_cookie(settings=settings, session_id=session.id, max_age_seconds=3600)
     headers = {"Cookie": cookie.split(";", 1)[0]}
     return headers, user, tenant
 
@@ -569,16 +565,12 @@ def run_acceptance(tmp: Path, out_dir: Path) -> dict[str, Any]:
         qset = load_queue_settings(repo_root=tmp)
         queue = create_job_queue(qset)
         job_before = queue.load(queued.queue_job_id)
-        cancelled = request_cancel(
-            store, tenant_id=tenant.id, run_id=queued.id, repo_root=tmp
-        )
+        cancelled = request_cancel(store, tenant_id=tenant.id, run_id=queued.id, repo_root=tmp)
         job_after = queue.load(queued.queue_job_id)
         assert cancelled.status == "CANCELLED"
         assert job_after is not None and job_after.status == "dead"
         # Ensure worker would not resurrect success
-        ok, reason = process_validation_job(
-            job_after, repo_root=tmp, store=store
-        )
+        ok, reason = process_validation_job(job_after, repo_root=tmp, store=store)
         final = vstore.get_run(tenant_id=tenant.id, run_id=queued.id)
         assert final is not None and final.status == "CANCELLED"
         assert final.status != "PASSED"
@@ -621,17 +613,13 @@ def run_acceptance(tmp: Path, out_dir: Path) -> dict[str, Any]:
 
         def _cancel_later() -> None:
             time.sleep(0.3)
-            updated = request_cancel(
-                store, tenant_id=tenant.id, run_id=run.id, repo_root=tmp
-            )
+            updated = request_cancel(store, tenant_id=tenant.id, run_id=run.id, repo_root=tmp)
             cancel_done["ok"] = True
             cancel_done["status"] = updated.status
 
         th = threading.Thread(target=_cancel_later, daemon=True)
         th.start()
-        finished = execute_validation_run(
-            store, tenant_id=tenant.id, run_id=run.id, repo_root=tmp
-        )
+        finished = execute_validation_run(store, tenant_id=tenant.id, run_id=run.id, repo_root=tmp)
         th.join(timeout=5)
         db = _sql_dump(Path(settings.db_path), run.id)
         statuses = [cr["status"] for cr in db["case_runs"]]
@@ -692,9 +680,7 @@ def run_acceptance(tmp: Path, out_dir: Path) -> dict[str, Any]:
 
         def _run() -> None:
             started["t"] = time.time()
-            execute_validation_run(
-                store, tenant_id=tenant.id, run_id=run.id, repo_root=tmp
-            )
+            execute_validation_run(store, tenant_id=tenant.id, run_id=run.id, repo_root=tmp)
 
         th = threading.Thread(target=_run, daemon=True)
         th.start()
@@ -1187,11 +1173,7 @@ def main() -> int:
         "P0-015",
     }
     by_id = {r["id"]: r for r in payload["results"]}
-    core_failed = [
-        cid
-        for cid in sorted(core)
-        if by_id.get(cid, {}).get("status") != "PASSED"
-    ]
+    core_failed = [cid for cid in sorted(core) if by_id.get(cid, {}).get("status") != "PASSED"]
     print("CORE_NOT_PASSED:", core_failed)
     return 1 if core_failed else 0
 
