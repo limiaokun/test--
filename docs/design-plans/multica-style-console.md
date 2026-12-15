@@ -79,12 +79,17 @@
 
 复用现有接口，不新增数据库表：
 
+- `GET /api/console/bootstrap`：首屏聚合接口，一次返回 overview、tasks（含 recovery）、
+  repositories（含任务统计）与 model settings；前端优先调用，404 时回退旧接口。
 - `GET /api/overview`：工作台 KPI、健康、成本汇总。
 - `GET /api/tasks`、`GET /api/tasks/{id}`、`GET /api/tasks/{id}/artifacts/{kind}`：任务与产物。
-- `GET /api/agents/templates`、`/instances`、`/executions`：智能体与运行。
-- `GET /api/repositories`、`GET /api/costs`：仓库与用量。
+- `GET /api/agents/templates`、`/instances`、`/executions`：智能体与运行；executions 支持
+  `limit`、`agent_instance_id`、`orchestration_run_id`、`template_id` 过滤。
+- `GET /api/repositories`：仓库基础信息 + `task_count`、`active_task_count`、`last_task_at`。
+- `GET /api/costs`：用量与成本。
 
-前端通过 `WorkspaceProvider` 在布局层聚合 overview/tasks/repositories/model settings，侧栏与页面共享，避免重复请求。
+前端通过 `WorkspaceProvider` 在布局层聚合数据；bootstrap 成功后侧栏与页面共享同一份
+overview/tasks/repositories/model settings，避免四个重复请求。
 
 ## 非目标
 

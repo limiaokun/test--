@@ -177,13 +177,23 @@ export function SimpleRepositoriesPage() {
     }
   }
 
-  const taskCountFor = (name: string) =>
-    tasks.filter((task) => task.repository === name).length
-  const activeCountFor = (name: string) =>
-    tasks.filter(
-      (task) =>
-        task.repository === name && isTaskActiveStatus(task.status),
-    ).length
+  const taskCountFor = (name: string) => {
+    const repo = repositories.find((item) => item.full_name === name)
+    return (
+      repo?.task_count ??
+      tasks.filter((task) => task.repository === name).length
+    )
+  }
+  const activeCountFor = (name: string) => {
+    const repo = repositories.find((item) => item.full_name === name)
+    return (
+      repo?.active_task_count ??
+      tasks.filter(
+        (task) =>
+          task.repository === name && isTaskActiveStatus(task.status),
+      ).length
+    )
+  }
 
   return (
     <div className="flex min-h-full flex-col">

@@ -97,7 +97,7 @@ export function TeamPage() {
       await Promise.allSettled([
         fetchAgentTemplates(true),
         fetchAgentInstances(),
-        fetchAgentExecutions(),
+        fetchAgentExecutions({ limit: 100 }),
       ])
     if (templateResult.status === 'fulfilled') setTemplates(templateResult.value)
     if (instanceResult.status === 'fulfilled') setInstances(instanceResult.value)

@@ -58,17 +58,12 @@ export function TeamDetailPage() {
         const detail = await fetchAgentTemplateDetail(templateId)
         const [instanceList, executionList] = await Promise.all([
           fetchAgentInstances(templateId),
-          fetchAgentExecutions(),
+          fetchAgentExecutions({ template_id: templateId, limit: 50 }),
         ])
         setTemplate(detail.template)
         setVersion(detail.latest_version)
         setInstances(instanceList)
-        const ids = new Set(instanceList.map((instance) => instance.id))
-        setExecutions(
-          executionList.filter((execution) =>
-            ids.has(execution.agent_instance_id),
-          ),
-        )
+        setExecutions(executionList)
       } catch (err) {
         setError(friendlyError(err))
       } finally {

@@ -31,6 +31,9 @@ export interface BoundRepository {
   installation_id: number
   default_branch: string | null
   project_id?: number | null
+  task_count?: number
+  active_task_count?: number
+  last_task_at?: string | null
 }
 
 export type RequirementType = 'Feature' | 'Bug' | 'Chore' | 'Docs' | 'Refactor' | 'Other'

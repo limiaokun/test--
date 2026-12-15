@@ -10,6 +10,7 @@ import type { ReactNode } from 'react'
 import { friendlyError } from '../../lib/errors'
 import {
   fetchBoundRepos,
+  fetchConsoleBootstrap,
   fetchOverview,
   getModelSettings,
   listTasks,
@@ -47,6 +48,20 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const refresh = useCallback(async (silent = false) => {
     if (!silent) setLoading(true)
     setError(null)
+
+    // One round-trip for the workspace shell; fall back to the individual
+    // endpoints so older self-hosted backends keep working.
+    const bootstrap = await fetchConsoleBootstrap(200).catch(() => null)
+    if (bootstrap) {
+      setOverview(bootstrap.overview)
+      setTasks(bootstrap.tasks || [])
+      setRepositories(bootstrap.repositories || [])
+      setModelSettings(bootstrap.model_settings || null)
+      setLastUpdated(bootstrap.generated_at || new Date().toISOString())
+      setLoading(false)
+      return
+    }
+
     const [overviewResult, tasksResult, reposResult, modelResult] =
       await Promise.allSettled([
         fetchOverview(),

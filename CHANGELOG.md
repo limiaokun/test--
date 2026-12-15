@@ -11,6 +11,8 @@
 - 三栏任务详情：主区结果/活动/产物 + 右侧属性面板  
 - 智能体团队页、智能体详情页、用量页、收件箱页  
 - 设计说明：`docs/design-plans/multica-style-console.md`
+- 控制台后端聚合接口 `GET /api/console/bootstrap`（overview/tasks/repositories/model settings）
+- 执行记录接口支持 `limit` 与 `template_id`；仓库接口返回任务数、进行中数与最近任务时间
 
 ### Changed
 

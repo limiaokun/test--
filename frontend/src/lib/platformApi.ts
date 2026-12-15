@@ -584,10 +584,14 @@ export async function executeAgentInstance(
 export async function fetchAgentExecutions(params?: {
   agent_instance_id?: string
   orchestration_run_id?: string
+  template_id?: string
+  limit?: number
 }): Promise<AgentExecution[]> {
   const qs = new URLSearchParams()
   if (params?.agent_instance_id) qs.set('agent_instance_id', params.agent_instance_id)
   if (params?.orchestration_run_id) qs.set('orchestration_run_id', params.orchestration_run_id)
+  if (params?.template_id) qs.set('template_id', params.template_id)
+  if (params?.limit) qs.set('limit', String(params.limit))
   const suffix = qs.toString() ? `?${qs.toString()}` : ''
   const res = await fetch(apiUrl(`/api/agents/executions${suffix}`), {
     credentials: 'same-origin',
@@ -1040,6 +1044,28 @@ export async function syncTaskArtifacts(taskId: string): Promise<PlatformTaskDet
   >(res)
   if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
   return { ...data, ok: true }
+}
+
+export interface ConsoleBootstrap {
+  generated_at: string
+  overview: PlatformOverview
+  tasks: PlatformTask[]
+  repositories: BoundRepository[]
+  model_settings: ModelSettings
+}
+
+export async function fetchConsoleBootstrap(
+  taskLimit = 200,
+): Promise<ConsoleBootstrap> {
+  const res = await fetch(
+    apiUrl(`/api/console/bootstrap?task_limit=${encodeURIComponent(String(taskLimit))}`),
+    { credentials: 'same-origin' },
+  )
+  const data = await readJson<ConsoleBootstrap & { error?: string }>(res)
+  if (!res.ok || !data.overview) {
+    throw new Error(data.error || `HTTP ${res.status}`)
+  }
+  return data
 }
 
 export async function fetchOverview(): Promise<PlatformOverview> {
