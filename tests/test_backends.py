@@ -362,3 +362,64 @@ def test_codex_backend_model_is_forwarded(tmp_path: Path, monkeypatch: pytest.Mo
     assert "--model" in invocation.argv
     assert invocation.argv[invocation.argv.index("--model") + 1] == "gpt-5.1-codex"
     clear_runtime_cache()
+
+
+def test_codex_model_catalog_auto_selection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+
+    from issue_fix_bot.backends.codex_models import pick_codex_model
+
+    class _Completed:
+        returncode = 0
+        stderr = ""
+        stdout = json.dumps(
+            {
+                "models": [
+                    {
+                        "slug": "gpt-low-priority",
+                        "display_name": "Low",
+                        "visibility": "list",
+                        "supported_in_api": True,
+                        "priority": 9,
+                    },
+                    {
+                        "slug": "gpt-default",
+                        "display_name": "Default",
+                        "visibility": "list",
+                        "supported_in_api": True,
+                        "priority": 1,
+                    },
+                    {
+                        "slug": "hidden-model",
+                        "display_name": "Hidden",
+                        "visibility": "hide",
+                        "supported_in_api": True,
+                        "priority": 0,
+                    },
+                ]
+            }
+        )
+
+    monkeypatch.setattr(
+        "issue_fix_bot.backends.codex_models.subprocess.run",
+        lambda *args, **kwargs: _Completed(),
+    )
+    assert pick_codex_model("codex") == "gpt-default"
+
+
+def test_codex_backend_model_auto_is_resolved(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bin_dir = _write_fake_cli(tmp_path, name="codex")
+    context = _context(tmp_path, backend="codex", backend_model="auto")
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}")
+    monkeypatch.setattr(
+        "issue_fix_bot.backends.cli_runner.pick_codex_model",
+        lambda executable, env=None: "gpt-auto-selected",
+    )
+    clear_runtime_cache()
+    invocation = build_cli_command(backend_id="codex", context=context, prompt="fix it")
+    assert invocation.argv[invocation.argv.index("--model") + 1] == "gpt-auto-selected"
+    clear_runtime_cache()

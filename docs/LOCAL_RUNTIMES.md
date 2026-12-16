@@ -84,7 +84,13 @@ issue-fix-bot 配置里显式指定 Codex 支持的模型：
 ```yaml
 agent_backend: codex
 backend_model: gpt-5.1-codex  # 必须是你的 Codex 账号支持的模型
+# 或让适配器读取本机 `codex debug models` 并选第一个 API 可见模型：
+# backend_model: auto
 ```
+
+`backend_model: auto` 只对 Codex 生效；它会执行 `codex debug models`，按 Codex
+自带的 priority/visibility 选择一个合法模型，适合 `CODEX_HOME` 里残留了其它工具模型名
+（例如 `gpt-5.6-luna`）的情况。该目录由本机 Codex 版本提供，因此比硬编码模型名更稳。
 
 `backend_model` 也会作为 `--model` 传给 Claude Code / Cursor Agent；DeepSeek Harness
 不传该参数。

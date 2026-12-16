@@ -17,6 +17,7 @@
 - `issue-fix-bot runtime list`、设置页「执行方式」选择、任务详情展示执行后端
 - DeepSeek Harness `dsh --profile headless` 可执行；新增 `backend_env_allowlist` 显式传递 CLI 凭证
 - Runtime 探测增加 CLI 登录状态（`ready` / `no-login` / `missing`），设置页不再把未登录的 CLI 显示为可用
+- Codex `backend_model: auto` 会读取本机 `codex debug models` 目录并自动选择合法模型
 - 文档：`docs/LOCAL_RUNTIMES.md`（配置、权限边界与已知限制）
 
 ### Changed

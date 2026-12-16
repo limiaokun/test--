@@ -9,6 +9,7 @@ import subprocess
 from pathlib import Path
 
 from issue_fix_bot.backends.base import CliInvocation, CliRunResult
+from issue_fix_bot.backends.codex_models import pick_codex_model
 from issue_fix_bot.backends.registry import (
     API_BACKEND_ID,
     SPEC_BY_ID,
@@ -113,6 +114,19 @@ def build_cli_command(
     rendered: list[str] = []
     display_args: list[str] = []
     model = str(getattr(config, "backend_model", "") or "").strip()
+    if model.lower() == "auto":
+        if backend_id != "codex":
+            raise RuntimeError("backend_model=auto is only supported for Codex")
+        model = pick_codex_model(
+            executable[0],
+            env=_backend_env(
+                config,
+                spec=spec,
+                mode_key=_mode_key(context.mode),
+            ),
+        ) or ""
+        if not model:
+            raise RuntimeError("Codex model catalog returned no usable model")
     if model and spec.model_flag:
         rendered.extend([spec.model_flag, model])
         display_args.extend([spec.model_flag, model])
