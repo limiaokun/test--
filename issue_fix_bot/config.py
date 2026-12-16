@@ -30,6 +30,8 @@ class BotConfig(BaseModel):
     backend_permission_mode: str | None = None
     # Optional model name passed to the CLI (Codex/Claude Code/Cursor Agent).
     backend_model: str | None = None
+    # Local gateways (e.g. Magpie) break when corporate proxy env is inherited.
+    backend_clear_proxy: bool = False
     # Explicit opt-in for CLI credentials the backend needs (e.g. DEEPSEEK_API_KEY).
     backend_env_allowlist: list[str] = Field(default_factory=list)
     test_command: str | None = None

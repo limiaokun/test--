@@ -448,3 +448,21 @@ def test_backend_model_env_fallback(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     invocation = build_cli_command(backend_id="codex", context=context, prompt="fix it")
     assert invocation.argv[invocation.argv.index("--model") + 1] == "gpt-env-selected"
     clear_runtime_cache()
+
+
+def test_backend_env_can_clear_proxy_for_local_gateway(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from issue_fix_bot.backends.cli_runner import _backend_env
+
+    monkeypatch.setenv("HTTP_PROXY", "http://proxy.example:8080")
+    monkeypatch.setenv("HTTPS_PROXY", "http://proxy.example:8080")
+    config = BotConfig(
+        agent_backend="codex",
+        backend_clear_proxy=True,
+    )
+    env = _backend_env(config)
+    assert "HTTP_PROXY" not in env
+    assert "HTTPS_PROXY" not in env
+    assert "localhost" in env["NO_PROXY"]
+    assert "127.0.0.1" in env["NO_PROXY"]

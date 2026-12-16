@@ -166,6 +166,24 @@ def _backend_env(
     mode_key: str = "fix",
 ) -> dict[str, str]:
     env = sanitized_env()
+    clear_proxy = bool(getattr(config, "backend_clear_proxy", False))
+    if (os.environ.get("ISSUE_FIX_BOT_BACKEND_CLEAR_PROXY") or "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }:
+        clear_proxy = True
+    if clear_proxy:
+        for key in list(env):
+            if key.lower() in {"http_proxy", "https_proxy", "all_proxy"}:
+                env.pop(key, None)
+        existing = env.get("NO_PROXY") or env.get("no_proxy") or ""
+        local = ["localhost", "127.0.0.1", "::1"]
+        env["NO_PROXY"] = ",".join(
+            [item for item in [existing, *local] if item]
+        )
+        env["no_proxy"] = env["NO_PROXY"]
     for key in getattr(config, "backend_env_allowlist", None) or []:
         value = os.environ.get(str(key))
         if value:

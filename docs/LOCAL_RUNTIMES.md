@@ -145,6 +145,9 @@ CODEX_HOME="C:\Users\<you>\.codex"
 
 - Magpie 网关绑定 `127.0.0.1:3425`，所以 worker/CLI 必须运行在这台 Windows 主机上；
   Docker、WSL 或远程 worker 访问不到。
+- 如果系统设置了 `HTTP_PROXY`/`HTTPS_PROXY`，Codex 可能把本地 Magpie 请求也发给代理，
+  表现为反复 `Reconnecting` 或 502。设置 `ISSUE_FIX_BOT_BACKEND_CLEAR_PROXY=1`
+  （或 `backend_clear_proxy: true`）让 CLI 后端清掉代理，仅保留 localhost 的 NO_PROXY。
 - Magpie 的 `/v1` 是 Responses API 网关，不适合直接当项目 API Key 的 Chat Completions
   provider；走 Codex 后端是正确路径。
 - 运行 `uv run issue-fix-bot runtime list` 应看到 `codex ready`；然后运行
