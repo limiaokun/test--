@@ -18,6 +18,7 @@
 - DeepSeek Harness `dsh --profile headless` 可执行；新增 `backend_env_allowlist` 显式传递 CLI 凭证
 - Runtime 探测增加 CLI 登录状态（`ready` / `no-login` / `missing`），设置页不再把未登录的 CLI 显示为可用
 - Codex `backend_model: auto` 会读取本机 `codex debug models` 目录并自动选择合法模型
+- 新增 `scripts/test_local_cli_backend.py`，在已登录 CLI 的机器上一键验收本机执行链路
 - 文档：`docs/LOCAL_RUNTIMES.md`（配置、权限边界与已知限制）
 
 ### Changed

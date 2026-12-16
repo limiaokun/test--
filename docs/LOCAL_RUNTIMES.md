@@ -99,6 +99,20 @@ Claude Code 的 `--bare` 模式不读取订阅 OAuth 登录；本适配器没有
 `CLAUDE_CODE_OAUTH_TOKEN` 可用。若你自定义了 `backend_args` 加入 `--bare`，需要改用
 `ANTHROPIC_API_KEY` 或 `apiKeyHelper`。
 
+## 本机验收命令
+
+在已经登录目标 CLI 的机器上（Windows 也可）运行：
+
+```bash
+uv run python scripts/test_local_cli_backend.py codex --model auto
+uv run python scripts/test_local_cli_backend.py claude-code
+uv run python scripts/test_local_cli_backend.py cursor-agent
+uv run python scripts/test_local_cli_backend.py deepseek-harness --env-key DEEPSEEK_API_KEY
+```
+
+脚本会创建临时 Git 仓库，走正式 `run_agent` 路径，要求 CLI 创建 `hello.txt` 并生成
+patch；`PASS` 才表示本机 CLI 链路可用。它不会修改你的项目仓库。
+
 ## 执行边界
 
 - `fix` / `ci_fix` 允许改工作区；`explain` / `review` 使用只读权限模式，并在运行后检查
