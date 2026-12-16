@@ -112,6 +112,40 @@ uv run python scripts/diagnose_local_codex.py
 `auth.json`、API key、token。把输出发出来即可判断是 OpenAI key、自定义 provider 还是
 账号登录。
 
+## Magpie / 喜鹊本地网关
+
+如果本机 Codex 的 `CODEX_HOME/config.toml` 包含类似：
+
+```toml
+model_provider = "magpie"
+model = "trae-cn/deepseek-v4.1-flash-1214-max"
+openai_base_url = "http://127.0.0.1:3425/backend-api/codex"
+
+[model_providers.custom]
+base_url = "http://127.0.0.1:3425/v1"
+wire_api = "responses"
+requires_openai_auth = true
+```
+
+说明 Codex 正在通过 Magpie（喜鹊）本地网关运行。**不要把 `auth.json` 里的 key 复制到项目**
+；直接把项目切到 Codex 后端即可，Codex 会自己读取该网关和凭证：
+
+```bash
+# .env（本地、已被 gitignore）
+ISSUE_FIX_BOT_AGENT_BACKEND=codex
+```
+
+`backend_model` 留空时使用 Codex `config.toml` 里的模型；也可以显式设为
+`trae-cn/deepseek-v4.1-flash-1214-max`。注意：
+
+- Magpie 网关绑定 `127.0.0.1:3425`，所以 worker/CLI 必须运行在这台 Windows 主机上；
+  Docker、WSL 或远程 worker 访问不到。
+- Magpie 的 `/v1` 是 Responses API 网关，不适合直接当项目 API Key 的 Chat Completions
+  provider；走 Codex 后端是正确路径。
+- 运行 `uv run issue-fix-bot runtime list` 应看到 `codex ready`；然后运行
+  `uv run python scripts/test_local_cli_backend.py codex`（不传 `--model`，使用 Codex
+  当前配置的 Magpie 模型）。
+
 ## 本机验收命令
 
 在已经登录目标 CLI 的机器上（Windows 也可）运行：
