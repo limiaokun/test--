@@ -20,6 +20,7 @@
 - Codex `backend_model: auto` 会读取本机 `codex debug models` 目录并自动选择合法模型
 - 新增 `scripts/test_local_cli_backend.py`，在已登录 CLI 的机器上一键验收本机执行链路
 - 新增 `scripts/diagnose_local_codex.py`，输出脱敏的 Codex 认证/provider/模型诊断
+- 支持 `ISSUE_FIX_BOT_BACKEND_MODEL` 环境变量；本地 Magpie/Codex 配置可直接落在 `.env`
 - 文档：`docs/LOCAL_RUNTIMES.md`（配置、权限边界与已知限制）
 
 ### Changed

@@ -113,7 +113,10 @@ def build_cli_command(
 
     rendered: list[str] = []
     display_args: list[str] = []
-    model = str(getattr(config, "backend_model", "") or "").strip()
+    model = (
+        str(getattr(config, "backend_model", "") or "").strip()
+        or (os.environ.get("ISSUE_FIX_BOT_BACKEND_MODEL") or "").strip()
+    )
     if model.lower() == "auto":
         if backend_id != "codex":
             raise RuntimeError("backend_model=auto is only supported for Codex")

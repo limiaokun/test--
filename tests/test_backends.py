@@ -437,3 +437,14 @@ def test_detect_runtimes_recognizes_codex_api_key_status(
     assert descriptor.detected is True
     assert descriptor.authenticated is True
     clear_runtime_cache()
+
+
+def test_backend_model_env_fallback(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    bin_dir = _write_fake_cli(tmp_path, name="codex")
+    context = _context(tmp_path, backend="codex")
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}")
+    monkeypatch.setenv("ISSUE_FIX_BOT_BACKEND_MODEL", "gpt-env-selected")
+    clear_runtime_cache()
+    invocation = build_cli_command(backend_id="codex", context=context, prompt="fix it")
+    assert invocation.argv[invocation.argv.index("--model") + 1] == "gpt-env-selected"
+    clear_runtime_cache()

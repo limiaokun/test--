@@ -130,13 +130,18 @@ requires_openai_auth = true
 说明 Codex 正在通过 Magpie（喜鹊）本地网关运行。**不要把 `auth.json` 里的 key 复制到项目**
 ；直接把项目切到 Codex 后端即可，Codex 会自己读取该网关和凭证：
 
-```bash
-# .env（本地、已被 gitignore）
+`.env`（本地、已被 gitignore）建议：
+
+```env
 ISSUE_FIX_BOT_AGENT_BACKEND=codex
+CODEX_HOME="C:\Users\<you>\.codex"
+# 可选；留空则使用 Codex config.toml 的模型
+# ISSUE_FIX_BOT_BACKEND_MODEL=trae-cn/deepseek-v4.1-flash-1214-max
 ```
 
-`backend_model` 留空时使用 Codex `config.toml` 里的模型；也可以显式设为
-`trae-cn/deepseek-v4.1-flash-1214-max`。注意：
+平台的「设置 → 执行方式」也应显示 Codex；如果之前保存过 API 设置，确认数据库里的
+`agent_backend` 也是 `codex`。`backend_model` 留空时使用 Codex `config.toml` 里的
+模型；也可以显式设为 `trae-cn/deepseek-v4.1-flash-1214-max`。注意：
 
 - Magpie 网关绑定 `127.0.0.1:3425`，所以 worker/CLI 必须运行在这台 Windows 主机上；
   Docker、WSL 或远程 worker 访问不到。
