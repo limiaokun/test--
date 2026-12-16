@@ -99,6 +99,19 @@ Claude Code 的 `--bare` 模式不读取订阅 OAuth 登录；本适配器没有
 `CLAUDE_CODE_OAUTH_TOKEN` 可用。若你自定义了 `backend_args` 加入 `--bare`，需要改用
 `ANTHROPIC_API_KEY` 或 `apiKeyHelper`。
 
+## Codex 诊断（不打印密钥）
+
+在登录 Codex 的机器上运行：
+
+```bash
+uv run python scripts/diagnose_local_codex.py
+```
+
+它会输出 `codex login status`、`codex doctor` 的认证/provider 信息、脱敏后的
+`CODEX_HOME/config.toml`，以及 `codex debug models` 的可见模型列表；不会读取或打印
+`auth.json`、API key、token。把输出发出来即可判断是 OpenAI key、自定义 provider 还是
+账号登录。
+
 ## 本机验收命令
 
 在已经登录目标 CLI 的机器上（Windows 也可）运行：
