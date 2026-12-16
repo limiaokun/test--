@@ -57,7 +57,7 @@ agent_backend: claude-code
 | CLI | 检查命令 | 解决方式 |
 | --- | --- | --- |
 | Claude Code | `claude auth status` | `claude auth login`（浏览器）；或 `claude setup-token` 生成长期 token 后设置 `CLAUDE_CODE_OAUTH_TOKEN`；或设置 `ANTHROPIC_API_KEY` |
-| Codex | `codex login status` | `codex login`；或设置 `OPENAI_API_KEY` |
+| Codex | `codex login status` | `codex login`；或 `codex login --with-api-key`；或设置 `CODEX_API_KEY` / `OPENAI_API_KEY` |
 | Cursor Agent | `cursor-agent status` | `cursor-agent login`；或设置 `CURSOR_API_KEY` |
 | DeepSeek Harness | 检查 `DEEPSEEK_API_KEY` | 在启动环境设置 `DEEPSEEK_API_KEY`，或在 DSH 的 Models 设置中保存 |
 
@@ -70,7 +70,7 @@ DeepSeek Harness 0.2.x 的 headless 不认 `--permission-mode` 参数；适配�
 
 ```yaml
 agent_backend: claude-code
-backend_env_allowlist: ["ANTHROPIC_API_KEY"]  # 或 CLAUDE_CODE_OAUTH_TOKEN
+backend_env_allowlist: ["ANTHROPIC_API_KEY"]  # Claude；Codex 可用 CODEX_API_KEY
 ```
 
 Codex 的额外限制：当前 Codex CLI 只接受 Responses API，`wire_api = "chat"` 已被移除；

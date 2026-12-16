@@ -79,8 +79,8 @@ CLI_SPECS: tuple[CliSpec, ...] = (
             "fix 使用 workspace-write，explain/review 使用 read-only"
         ),
         auth_args=("login", "status"),
-        auth_env_keys=("OPENAI_API_KEY",),
-        auth_hint="codex login 或设置 OPENAI_API_KEY",
+        auth_env_keys=("CODEX_API_KEY", "OPENAI_API_KEY"),
+        auth_hint="codex login、codex login --with-api-key 或设置 CODEX_API_KEY",
         model_flag="--model",
     ),
     CliSpec(
@@ -182,6 +182,8 @@ def _auth_status(
     lowered = output.lower()
     if "not logged in" in lowered or "not authenticated" in lowered:
         return False, spec.auth_hint
+    if "api key configured" in lowered or "api key is configured" in lowered:
+        return True, spec.auth_hint
     if "logged in" in lowered or "authenticated" in lowered:
         return True, spec.auth_hint
     return None, spec.auth_hint

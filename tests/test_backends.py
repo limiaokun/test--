@@ -423,3 +423,17 @@ def test_codex_backend_model_auto_is_resolved(
     invocation = build_cli_command(backend_id="codex", context=context, prompt="fix it")
     assert invocation.argv[invocation.argv.index("--model") + 1] == "gpt-auto-selected"
     clear_runtime_cache()
+
+
+def test_detect_runtimes_recognizes_codex_api_key_status(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bin_dir = _write_fake_cli(tmp_path, name="codex", auth_output="API key configured")
+    monkeypatch.delenv("CODEX_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    clear_runtime_cache()
+    runtimes = detect_runtimes(env={"PATH": str(bin_dir)}, use_cache=False)
+    descriptor = next(item for item in runtimes if item.id == "codex")
+    assert descriptor.detected is True
+    assert descriptor.authenticated is True
+    clear_runtime_cache()
