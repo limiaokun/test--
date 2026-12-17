@@ -11,3 +11,5 @@ jobs:
       - uses: actions/checkout@v4
       - name: Demo failing check
         run: python -c "from pathlib import Path; assert Path('greengate_demo.txt').read_text().strip() == 'fixed', 'greengate_demo.txt must contain fixed'"
+
+# second demo run
