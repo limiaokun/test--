@@ -13,9 +13,7 @@ from issue_fix_bot.config import BotConfig
 from issue_fix_bot.patch import BUILTIN_FORBIDDEN_PATTERNS, normalize_repo_path
 
 # When network=none, block common outbound tools even in local mode.
-_NETWORK_TOOL_RE = re.compile(
-    r"(?is)\b(curl|wget|nc|ncat|ssh|scp|sftp|ftp|telnet|nmap)\b"
-)
+_NETWORK_TOOL_RE = re.compile(r"(?is)\b(curl|wget|nc|ncat|ssh|scp|sftp|ftp|telnet|nmap)\b")
 
 
 def build_permission_profile(config: BotConfig) -> dict[str, Any]:
@@ -37,16 +35,10 @@ def permission_env_vars(profile: dict[str, Any]) -> dict[str, str]:
     """Environment variables consumed by agent / tooling inside the sandbox."""
     return {
         "IFB_SANDBOX_POLICY_VERSION": str(profile.get("version") or 1),
-        "IFB_ALLOWED_PATHS": json.dumps(
-            profile.get("allowed_paths") or ["**"], ensure_ascii=False
-        ),
-        "IFB_FORBIDDEN_PATHS": json.dumps(
-            profile.get("forbidden_paths") or [], ensure_ascii=False
-        ),
+        "IFB_ALLOWED_PATHS": json.dumps(profile.get("allowed_paths") or ["**"], ensure_ascii=False),
+        "IFB_FORBIDDEN_PATHS": json.dumps(profile.get("forbidden_paths") or [], ensure_ascii=False),
         "IFB_SANDBOX_NETWORK": str(profile.get("network") or "none"),
-        "IFB_NETWORK_DEFAULT_DENY": (
-            "1" if profile.get("network_default_deny") else "0"
-        ),
+        "IFB_NETWORK_DEFAULT_DENY": ("1" if profile.get("network_default_deny") else "0"),
         "IFB_TIMEOUT_SECONDS": str(int(profile.get("timeout_seconds") or 1800)),
         "IFB_COMMAND_POLICY": str(profile.get("command_policy") or "blocklist"),
     }
@@ -58,9 +50,7 @@ def write_permission_profile(workspace: Path, profile: dict[str, Any]) -> Path:
     dest_dir = root / ".issue-fix-bot"
     dest_dir.mkdir(parents=True, exist_ok=True)
     dest = dest_dir / "sandbox-policy.json"
-    dest.write_text(
-        json.dumps(profile, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
+    dest.write_text(json.dumps(profile, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return dest
 
 
@@ -82,9 +72,7 @@ def path_is_allowed(config: BotConfig, rel_path: str) -> bool:
     return bool(allowed.match_file(path))
 
 
-def network_command_blocked_reason(
-    command: str, *, network: str = "none"
-) -> str | None:
+def network_command_blocked_reason(command: str, *, network: str = "none") -> str | None:
     """Extra command gate when outbound network is denied."""
     if (network or "none").strip().lower() != "none":
         return None

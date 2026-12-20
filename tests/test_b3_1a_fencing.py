@@ -98,33 +98,32 @@ def _ready_attempt(
         attempt_generation=gen,
         workspace_key=workspace_key,
     )
-    claim = claim_attempt(
-        store.db, attempt_id=att.id, expected_generation=gen, worker_id="w1"
-    )
+    claim = claim_attempt(store.db, attempt_id=att.id, expected_generation=gen, worker_id="w1")
     assert claim.ok
     mark_attempt_running(store.db, attempt_id=att.id, expected_generation=gen)
     if arm:
-        set_tools_armed(
-            store.db, attempt_id=att.id, expected_generation=gen, armed=True
-        )
+        set_tools_armed(store.db, attempt_id=att.id, expected_generation=gen, armed=True)
     return att.id, gen, workspace_key
 
 
 def _good_baseline_evidence() -> dict:
-    return {name: {"passed": True, "evidence": "ok"} for name in (
-        "non_root",
-        "cap_drop_all",
-        "no_new_privileges",
-        "not_privileged",
-        "no_docker_sock",
-        "read_only_rootfs",
-        "restricted_tmpfs",
-        "workspace_whitelist_mount",
-        "seccomp_not_unconfined",
-        "pinned_image_ref",
-        "network_none",
-        "no_long_lived_credentials",
-    )}
+    return {
+        name: {"passed": True, "evidence": "ok"}
+        for name in (
+            "non_root",
+            "cap_drop_all",
+            "no_new_privileges",
+            "not_privileged",
+            "no_docker_sock",
+            "read_only_rootfs",
+            "restricted_tmpfs",
+            "workspace_whitelist_mount",
+            "seccomp_not_unconfined",
+            "pinned_image_ref",
+            "network_none",
+            "no_long_lived_credentials",
+        )
+    }
 
 
 # --- Migration ---
@@ -145,7 +144,7 @@ def test_b31a_upgrade_from_b30(tmp_path: Path) -> None:
     PlatformDB(db_path)
     conn = sqlite3.connect(db_path)
     # Strip 1a columns / ledger to simulate B3.0-only
-    for col_sql in ():
+    for _col_sql in ():
         pass
     conn.execute("DELETE FROM schema_migrations WHERE id=?", (B3_1A_MIGRATION_ID,))
     # Drop added columns is hard in SQLite — just re-run migration idempotently after delete
@@ -200,9 +199,7 @@ def test_t_per_01_acquire_same_transaction(tmp_path: Path) -> None:
 def test_tools_armed_false_rejects(tmp_path: Path) -> None:
     store = _store(tmp_path)
     tenant_id, execution_id, _ = _seed(store)
-    aid, gen, ws = _ready_attempt(
-        store, tenant_id=tenant_id, execution_id=execution_id, arm=False
-    )
+    aid, gen, ws = _ready_attempt(store, tenant_id=tenant_id, execution_id=execution_id, arm=False)
     with pytest.raises(PermitError) as ei:
         acquire_permit(
             store.db,
@@ -294,9 +291,7 @@ def test_t_per_02_reclaim_fences_ops(tmp_path: Path) -> None:
         requires_write=False,
         workspace_key=ws,
     )
-    att, ir, fenced = reclaim_attempt(
-        store.db, attempt_id=aid, expected_generation=gen
-    )
+    att, ir, fenced = reclaim_attempt(store.db, attempt_id=aid, expected_generation=gen)
     assert p.tool_op_id in fenced
     assert att.tools_armed is False
     assert att.status == "STOP_FAILED"  # unimplemented interrupt → not confirmed
@@ -317,12 +312,8 @@ def test_t_que_04_duplicate_claim(tmp_path: Path) -> None:
     att = repo.create_execution_attempt(
         tenant_id=tenant_id, execution_id=execution_id, attempt_generation=1
     )
-    c1 = claim_attempt(
-        store.db, attempt_id=att.id, expected_generation=1, worker_id="w1"
-    )
-    c2 = claim_attempt(
-        store.db, attempt_id=att.id, expected_generation=1, worker_id="w2"
-    )
+    c1 = claim_attempt(store.db, attempt_id=att.id, expected_generation=1, worker_id="w1")
+    c2 = claim_attempt(store.db, attempt_id=att.id, expected_generation=1, worker_id="w2")
     assert c1.ok is True
     assert c2.ok is False
     with pytest.raises(PermitError):
@@ -361,9 +352,7 @@ def test_t_apl_08_09_agent_apply_mutex(tmp_path: Path) -> None:
     # Need to release the op
     ops = []
     with store.db.connect() as conn:
-        rows = conn.execute(
-            "SELECT id FROM tool_operations WHERE attempt_id=?", (aid,)
-        ).fetchall()
+        rows = conn.execute("SELECT id FROM tool_operations WHERE attempt_id=?", (aid,)).fetchall()
         ops = [r[0] for r in rows]
     release_tool_operation(
         store.db,
@@ -524,19 +513,13 @@ def test_t_art_01_02_artifact_gate(tmp_path: Path) -> None:
     # Wrong gen / not succeeded
     r2 = validate_artifact_for_apply(
         store.db,
-        triple=ArtifactTriple(
-            execution_id=execution_id, attempt_id=aid, attempt_generation=gen
-        ),
+        triple=ArtifactTriple(execution_id=execution_id, attempt_id=aid, attempt_generation=gen),
     )
     assert r2.ok is False
-    mark_attempt_terminal(
-        store.db, attempt_id=aid, expected_generation=gen, status="SUCCEEDED"
-    )
+    mark_attempt_terminal(store.db, attempt_id=aid, expected_generation=gen, status="SUCCEEDED")
     r3 = validate_artifact_for_apply(
         store.db,
-        triple=ArtifactTriple(
-            execution_id=execution_id, attempt_id=aid, attempt_generation=gen
-        ),
+        triple=ArtifactTriple(execution_id=execution_id, attempt_id=aid, attempt_generation=gen),
     )
     assert r3.ok is True
     r4 = validate_artifact_for_apply(
@@ -554,9 +537,7 @@ def test_t_art_01_02_artifact_gate(tmp_path: Path) -> None:
 def test_t_base_01_02_baseline_gate(tmp_path: Path) -> None:
     store = _store(tmp_path)
     tenant_id, execution_id, _ = _seed(store)
-    aid, gen, _ws = _ready_attempt(
-        store, tenant_id=tenant_id, execution_id=execution_id, arm=False
-    )
+    aid, gen, _ws = _ready_attempt(store, tenant_id=tenant_id, execution_id=execution_id, arm=False)
     audits: list[dict] = []
 
     def auditor(**kwargs):
@@ -624,9 +605,7 @@ def test_t_dsp_01_02_03_dispatcher(tmp_path: Path) -> None:
     # B gets new token after steal with expired lease
     past = "2000-01-01T00:00:00Z"
     with store.db.connect() as conn:
-        conn.execute(
-            "UPDATE dispatcher_singleton SET lease_until=? WHERE id='default'", (past,)
-        )
+        conn.execute("UPDATE dispatcher_singleton SET lease_until=? WHERE id='default'", (past,))
         conn.commit()
     b = acquire_dispatcher_lease(store.db, owner="B", lease_until=until)
     assert b.fence_token > a.fence_token
@@ -647,11 +626,13 @@ def test_t_dsp_01_02_03_dispatcher(tmp_path: Path) -> None:
 
 
 def test_no_real_docker_tools_still_closed() -> None:
-    from issue_fix_bot.platform.b3.provider import build_execution_environment_provider
-    from issue_fix_bot.platform.b3.provider import DockerEnvironmentNotReady
     from issue_fix_bot.platform.b3.contracts import (
         ToolExecutionRequest,
         UnimplementedToolExecutor,
+    )
+    from issue_fix_bot.platform.b3.provider import (
+        DockerEnvironmentNotReady,
+        build_execution_environment_provider,
     )
 
     with pytest.raises(DockerEnvironmentNotReady):

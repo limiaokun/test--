@@ -168,7 +168,9 @@ def collect_setup_status(
             )
         )
     else:
-        checks.append(CheckItem(id="session_secret", ok=True, level="info", message="SESSION_SECRET 已配置"))
+        checks.append(
+            CheckItem(id="session_secret", ok=True, level="info", message="SESSION_SECRET 已配置")
+        )
 
     # --- public base url ---
     if not settings.public_base_url:
@@ -244,7 +246,9 @@ def collect_setup_status(
     app_id = settings.github_app_id
     key_file = (source.get("ISSUE_FIX_BOT_APP_PRIVATE_KEY_FILE") or "").strip()
     if app_id and key_file and Path(key_file).is_file():
-        checks.append(CheckItem(id="github_app", ok=True, level="info", message="GitHub App 凭证已就绪"))
+        checks.append(
+            CheckItem(id="github_app", ok=True, level="info", message="GitHub App 凭证已就绪")
+        )
     elif app_id or key_file:
         checks.append(
             CheckItem(
@@ -314,9 +318,7 @@ def collect_setup_status(
     # --- logging (REL-025) ---
     log_file = (source.get("ISSUE_FIX_BOT_LOG_FILE") or "").strip()
     if not log_file and repo_root is not None:
-        log_file = str(
-            Path(repo_root).resolve() / ".issue-fix-bot" / "logs" / "issue-fix-bot.log"
-        )
+        log_file = str(Path(repo_root).resolve() / ".issue-fix-bot" / "logs" / "issue-fix-bot.log")
     if log_file:
         parent = Path(log_file).parent
         try:

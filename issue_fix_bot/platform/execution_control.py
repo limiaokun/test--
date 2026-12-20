@@ -83,16 +83,12 @@ def cancel_execution(
     also_cancel_task: bool = True,
 ) -> dict[str, Any]:
     """Mark execution cancelled, destroy its sandbox, optionally kill queue task."""
-    execution = store.get_agent_execution(
-        tenant_id=tenant_id, execution_id=execution_id
-    )
+    execution = store.get_agent_execution(tenant_id=tenant_id, execution_id=execution_id)
     if execution is None:
         return {"ok": False, "error": "not_found"}
 
     released: list[str] = []
-    for sbx in store.list_sandbox_instances(
-        tenant_id, agent_execution_id=execution_id, limit=20
-    ):
+    for sbx in store.list_sandbox_instances(tenant_id, agent_execution_id=execution_id, limit=20):
         if sbx.status in _ACTIVE_SANDBOX:
             row = release_sandbox(
                 store,
@@ -155,9 +151,7 @@ def reclaim_timed_out(
         exec_id = sbx.agent_execution_id
         if not exec_id:
             continue
-        execution = store.get_agent_execution(
-            tenant_id=tenant_id, execution_id=exec_id
-        )
+        execution = store.get_agent_execution(tenant_id=tenant_id, execution_id=exec_id)
         if execution is None:
             continue
         if execution.status in {"SUCCEEDED", "FAILED", "CANCELLED", "TIMED_OUT"}:
@@ -170,9 +164,7 @@ def reclaim_timed_out(
         )
         timed_out_executions.append(exec_id)
         if execution.platform_task_id:
-            task = store.get_task(
-                tenant_id=tenant_id, task_id=execution.platform_task_id
-            )
+            task = store.get_task(tenant_id=tenant_id, task_id=execution.platform_task_id)
             if task is not None and task.status in {"pending", "running"}:
                 settings_q = load_queue_settings(repo_root=repo_root)
                 queue = create_job_queue(settings_q)

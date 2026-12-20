@@ -141,9 +141,7 @@ def resolve_execution_environment_mode(
         environ = env if env is not None else os.environ
         raw = (environ.get("ISSUE_FIX_BOT_EXECUTION_ENVIRONMENT") or "local").strip().lower()
     if raw not in ("local", "docker"):
-        raise ValueError(
-            f"execution_environment mode must be 'local' or 'docker', got {raw!r}"
-        )
+        raise ValueError(f"execution_environment mode must be 'local' or 'docker', got {raw!r}")
     return raw  # type: ignore[return-value]
 
 
@@ -153,9 +151,7 @@ def build_execution_environment_provider(
     mode: ExecutionEnvironmentMode | None = None,
 ) -> ExecutionEnvironmentProvider:
     """Factory: mode from config/arg only — never silent Local when docker selected."""
-    cfg = config or ExecutionEnvironmentConfig(
-        mode=mode or resolve_execution_environment_mode()
-    )
+    cfg = config or ExecutionEnvironmentConfig(mode=mode or resolve_execution_environment_mode())
     if mode is not None:
         cfg = ExecutionEnvironmentConfig(
             mode=mode,

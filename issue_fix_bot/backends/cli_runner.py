@@ -85,9 +85,7 @@ def build_cli_command(
     else:
         descriptor = get_runtime(backend_id)
         if not descriptor.detected:
-            raise RuntimeError(
-                f"agent backend {backend_id!r} is not installed on this host"
-            )
+            raise RuntimeError(f"agent backend {backend_id!r} is not installed on this host")
         if not descriptor.runnable:
             raise RuntimeError(
                 f"agent backend {backend_id!r} is detected but not runnable yet: "
@@ -100,14 +98,10 @@ def build_cli_command(
             )
         executable = [descriptor.command or spec.executable]
 
-    custom_args = [
-        str(item) for item in (getattr(config, "backend_args", None) or [])
-    ]
+    custom_args = [str(item) for item in (getattr(config, "backend_args", None) or [])]
     defaults = spec.fix_args if _mode_key(context.mode) == "fix" else spec.readonly_args
     args = custom_args or list(defaults)
-    permission_mode = str(
-        getattr(config, "backend_permission_mode", "") or ""
-    ).strip()
+    permission_mode = str(getattr(config, "backend_permission_mode", "") or "").strip()
     if not permission_mode:
         permission_mode = "acceptEdits" if _mode_key(context.mode) == "fix" else "plan"
 
@@ -120,14 +114,17 @@ def build_cli_command(
     if model.lower() == "auto":
         if backend_id != "codex":
             raise RuntimeError("backend_model=auto is only supported for Codex")
-        model = pick_codex_model(
-            executable[0],
-            env=_backend_env(
-                config,
-                spec=spec,
-                mode_key=_mode_key(context.mode),
-            ),
-        ) or ""
+        model = (
+            pick_codex_model(
+                executable[0],
+                env=_backend_env(
+                    config,
+                    spec=spec,
+                    mode_key=_mode_key(context.mode),
+                ),
+            )
+            or ""
+        )
         if not model:
             raise RuntimeError("Codex model catalog returned no usable model")
     if model and spec.model_flag:
@@ -180,9 +177,7 @@ def _backend_env(
                 env.pop(key, None)
         existing = env.get("NO_PROXY") or env.get("no_proxy") or ""
         local = ["localhost", "127.0.0.1", "::1"]
-        env["NO_PROXY"] = ",".join(
-            [item for item in [existing, *local] if item]
-        )
+        env["NO_PROXY"] = ",".join([item for item in [existing, *local] if item])
         env["no_proxy"] = env["NO_PROXY"]
     for key in getattr(config, "backend_env_allowlist", None) or []:
         value = os.environ.get(str(key))
@@ -203,9 +198,7 @@ def run_cli_backend(
     repo_dir: Path,
     prompt: str,
 ) -> CliRunResult:
-    invocation = build_cli_command(
-        backend_id=backend_id, context=context, prompt=prompt
-    )
+    invocation = build_cli_command(backend_id=backend_id, context=context, prompt=prompt)
     argv = invocation.argv
     executable = argv[0] if argv else backend_id
     if not (Path(executable).is_file() or shutil.which(executable)):

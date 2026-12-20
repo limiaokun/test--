@@ -696,11 +696,7 @@ class ConsoleRequestHandler(BaseHTTPRequestHandler):
         if not self._is_platform_path(path):
             return False
         length = int(self.headers.get("Content-Length") or "0")
-        body = (
-            self.rfile.read(length)
-            if length > 0 and method in {"POST", "PUT", "PATCH"}
-            else b""
-        )
+        body = self.rfile.read(length) if length > 0 and method in {"POST", "PUT", "PATCH"} else b""
         from issue_fix_bot.platform.http_api import handle_platform_request
 
         response = handle_platform_request(
@@ -796,8 +792,9 @@ class ConsoleRequestHandler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:  # noqa: N802
         path = urlparse(self.path).path
         if path in {"/health", "/healthz", "/ready"}:
-            from issue_fix_bot.platform.health import build_health_report
             from urllib.parse import parse_qs
+
+            from issue_fix_bot.platform.health import build_health_report
 
             qs = parse_qs(urlparse(self.path).query)
             deep = path == "/ready" or (qs.get("deep") or ["0"])[0] in {
@@ -813,8 +810,10 @@ class ConsoleRequestHandler(BaseHTTPRequestHandler):
             )
             # /health stays 200 when degraded so liveness probes stay green;
             # /ready uses readiness http_status (503 when not_ready).
-            status_code = report.http_status if path == "/ready" else (
-                200 if report.ok or report.status == "degraded" else report.http_status
+            status_code = (
+                report.http_status
+                if path == "/ready"
+                else (200 if report.ok or report.status == "degraded" else report.http_status)
             )
             if path == "/health" and not deep:
                 # Keep the lightweight probe small for BT/nginx.
@@ -904,9 +903,9 @@ class ConsoleRequestHandler(BaseHTTPRequestHandler):
                 fleet_path=self.fleet_path,
                 once=True,
             )
-            body = json.dumps(
-                {"ok": True, "processed": processed, "operator": operator}
-            ).encode("utf-8")
+            body = json.dumps({"ok": True, "processed": processed, "operator": operator}).encode(
+                "utf-8"
+            )
             self._send(200, body, "application/json; charset=utf-8")
             return
         if path == "/api/queue/drain-pending":

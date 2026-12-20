@@ -12,9 +12,7 @@ from typing import Any
 from issue_fix_bot.platform.store import PlatformStore, SkillRow, SkillVersionRow
 from issue_fix_bot.process import SECRET_VALUE_PATTERNS
 
-_FRONTMATTER_RE = re.compile(
-    r"\A---\s*\n(.*?)\n---\s*\n?(.*)\Z", re.DOTALL
-)
+_FRONTMATTER_RE = re.compile(r"\A---\s*\n(.*?)\n---\s*\n?(.*)\Z", re.DOTALL)
 _DANGEROUS_PATTERNS = [
     re.compile(r"(?i)ignore\s+(all\s+)?previous\s+instructions"),
     re.compile(r"(?i)exfiltrat"),
@@ -158,9 +156,7 @@ def load_skill_file(path: Path) -> ParsedSkillDocument:
 
 def ensure_builtin_skills(store: PlatformStore, *, tenant_id: int) -> list[SkillRow]:
     store.ensure_builtin_agent_templates(tenant_id)
-    templates = {
-        t.role: t for t in store.list_agent_templates(tenant_id) if t.enabled
-    }
+    templates = {t.role: t for t in store.list_agent_templates(tenant_id) if t.enabled}
     out: list[SkillRow] = []
     for spec in BUILTIN_SKILLS:
         existing = store.get_skill_by_slug(tenant_id=tenant_id, slug=spec["slug"])

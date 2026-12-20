@@ -14,7 +14,9 @@ class InterruptResult:
 
 
 class ContainerInterrupt(Protocol):
-    def interrupt_attempt(self, *, attempt_id: str, container_id: str | None) -> InterruptResult: ...
+    def interrupt_attempt(
+        self, *, attempt_id: str, container_id: str | None
+    ) -> InterruptResult: ...
 
 
 class UnimplementedContainerInterrupt:

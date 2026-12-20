@@ -10,19 +10,16 @@ from pathlib import Path
 from typing import Any
 
 # CalledProcessError is raised by patch._git(check=True) on inspect failures.
-
 from issue_fix_bot.config import BotConfig
 from issue_fix_bot.patch import (
-    PathPolicyError,
     PatchError,
+    PathPolicyError,
     inspect_patch_paths,
     validate_changed_paths,
 )
 from issue_fix_bot.process import sanitize_text
 
-_DIFF_HINT_RE = re.compile(
-    rb"(?m)^(?:diff --git |--- |\+\+\+ |Binary files |GIT binary patch)"
-)
+_DIFF_HINT_RE = re.compile(rb"(?m)^(?:diff --git |--- |\+\+\+ |Binary files |GIT binary patch)")
 # High-signal secret shapes inside patch text (guardrail, not a full scanner).
 _SECRET_LINE_RE = re.compile(
     r"(?i)("
@@ -99,9 +96,7 @@ def _commit_exists(repo_dir: Path, sha: str) -> bool:
     return code == 0
 
 
-def resolve_validation_base_commit(
-    repo_dir: Path, base_sha: str | None
-) -> str | None:
+def resolve_validation_base_commit(repo_dir: Path, base_sha: str | None) -> str | None:
     """Return base_sha only when it is a real commit in the worktree."""
     if not base_sha or not str(base_sha).strip():
         return None
@@ -222,11 +217,9 @@ def validate_patch_artifact(
     except (PatchError, PathPolicyError, OSError, subprocess.CalledProcessError) as exc:
         detail = str(exc)[:300]
         if isinstance(exc, subprocess.CalledProcessError):
-            detail = (
-                (exc.stderr or exc.stdout or b"")
-                .decode("utf-8", errors="replace")[:300]
-                or detail
-            )
+            detail = (exc.stderr or exc.stdout or b"").decode("utf-8", errors="replace")[
+                :300
+            ] or detail
         checks.append(CheckItem(id="patch.inspect", ok=False, detail=detail))
         checks.append(CheckItem(id="patch.path_policy", ok=False, detail="skipped"))
 
@@ -272,8 +265,9 @@ def validate_patch_artifact(
                 detail=(
                     "ok"
                     if check.returncode == 0
-                    else (check.stderr or check.stdout or b"")
-                    .decode("utf-8", errors="replace")[:200]
+                    else (check.stderr or check.stdout or b"").decode("utf-8", errors="replace")[
+                        :200
+                    ]
                 ),
             )
         )
@@ -345,9 +339,7 @@ def validate_commit_artifact(
                 )
             )
         except PathPolicyError as exc:
-            checks.append(
-                CheckItem(id="commit.path_policy", ok=False, detail=str(exc)[:300])
-            )
+            checks.append(CheckItem(id="commit.path_policy", ok=False, detail=str(exc)[:300]))
 
         if expected_paths is not None:
             checks.append(
@@ -426,9 +418,7 @@ def validate_execution_artifacts(
         )
         # Prefix ids to avoid collisions
         for item in commit_report.checks:
-            checks.append(
-                CheckItem(id=f"bundle.{item.id}", ok=item.ok, detail=item.detail)
-            )
+            checks.append(CheckItem(id=f"bundle.{item.id}", ok=item.ok, detail=item.detail))
         if not changed and commit_report.changed_files:
             changed = list(commit_report.changed_files)
 
@@ -447,9 +437,7 @@ def validate_execution_artifacts(
     return report
 
 
-def write_validation_report(
-    artifact_dir: Path, report: ArtifactValidationReport
-) -> Path:
+def write_validation_report(artifact_dir: Path, report: ArtifactValidationReport) -> Path:
     dest = Path(artifact_dir)
     dest.mkdir(parents=True, exist_ok=True)
     path = dest / "patch-validation.json"
@@ -476,7 +464,5 @@ def assert_valid_patch(
         expected_paths=expected_paths,
     )
     if not report.ok:
-        raise ArtifactValidationError(
-            report.error or "patch validation failed", report=report
-        )
+        raise ArtifactValidationError(report.error or "patch validation failed", report=report)
     return report

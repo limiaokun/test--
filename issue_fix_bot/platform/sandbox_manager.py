@@ -32,12 +32,7 @@ def resolve_platform_sandbox_mode(*, prefer_docker: bool = True) -> str:
 
 
 def execution_sandbox_root(repo_root: Path, execution_id: str) -> Path:
-    return (
-        Path(repo_root).resolve()
-        / ".issue-fix-bot"
-        / "sandboxes"
-        / execution_id
-    )
+    return Path(repo_root).resolve() / ".issue-fix-bot" / "sandboxes" / execution_id
 
 
 def execution_workspace_path(repo_root: Path, execution_id: str) -> Path:
@@ -262,9 +257,7 @@ def allocate_sandbox_for_execution(
     created_by: int | None = None,
     lease_seconds: float = 1800,
 ) -> SandboxInstanceRow:
-    existing = store.list_sandbox_instances(
-        tenant_id, agent_execution_id=execution.id, limit=5
-    )
+    existing = store.list_sandbox_instances(tenant_id, agent_execution_id=execution.id, limit=5)
     for row in existing:
         if row.status in _ACTIVE_STATUSES:
             return row
@@ -280,9 +273,7 @@ def allocate_sandbox_for_execution(
         write_permission_profile,
     )
 
-    bot_cfg = load_effective_bot_config(
-        repo_root, repository=execution.repository
-    ).config
+    bot_cfg = load_effective_bot_config(repo_root, repository=execution.repository).config
     permission_profile = build_permission_profile(bot_cfg)
     policy_path = write_permission_profile(workspace, permission_profile)
 
@@ -406,9 +397,7 @@ def reclaim_sandboxes(
     updated: list[SandboxInstanceRow] = []
     active = []
     for status in ("READY", "ALLOCATED", "PROVISIONING", "RUNNING", "COLLECTING"):
-        active.extend(
-            store.list_sandbox_instances(tenant_id, status=status, limit=200)
-        )
+        active.extend(store.list_sandbox_instances(tenant_id, status=status, limit=200))
     seen: set[str] = set()
     for sandbox in active:
         if sandbox.id in seen:

@@ -104,9 +104,7 @@ def publish_changes(
     if not patch_path.exists():
         raise PublishError(f"patch artifact not found: {patch_path}")
     patch_paths = inspect_patch_paths(repo_dir, patch_path)
-    validated_paths = validate_changed_paths(
-        patch_paths, context.config, repo_dir=repo_dir
-    )
+    validated_paths = validate_changed_paths(patch_paths, context.config, repo_dir=repo_dir)
     if set(validated_paths) != set(result.changed_files):
         raise PublishError("patch contents do not match the agent result")
 

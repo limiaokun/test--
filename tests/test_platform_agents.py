@@ -33,9 +33,7 @@ def _auth_headers(settings, store, login: str = "alice"):
     tenant = store.primary_tenant_for_user(user.id)
     assert tenant is not None
     session = store.create_session(user_id=user.id, tenant_id=tenant.id)
-    cookie = build_set_cookie(
-        settings=settings, session_id=session.id, max_age_seconds=3600
-    )
+    cookie = build_set_cookie(settings=settings, session_id=session.id, max_age_seconds=3600)
     return {"Cookie": cookie.split(";", 1)[0]}, user, tenant
 
 

@@ -152,9 +152,7 @@ def test_allocate_injects_permissions(tmp_path: Path) -> None:
     assert hardening["permissions"]["command_policy"] == "blocklist"
     policy_path = Path(hardening["permission_policy_path"])
     assert policy_path.is_file()
-    release_sandbox(
-        store, tenant_id=tenant.id, sandbox_id=sandbox.id, repo_root=tmp_path
-    )
+    release_sandbox(store, tenant_id=tenant.id, sandbox_id=sandbox.id, repo_root=tmp_path)
 
 
 def test_cancel_execution_releases_sandbox(tmp_path: Path) -> None:
@@ -204,9 +202,7 @@ def test_cancel_execution_releases_sandbox(tmp_path: Path) -> None:
     )
     assert result["ok"] is True
     assert sandbox.id in result["released_sandboxes"]
-    updated = store.get_agent_execution(
-        tenant_id=tenant.id, execution_id=execution.id
-    )
+    updated = store.get_agent_execution(tenant_id=tenant.id, execution_id=execution.id)
     assert updated is not None
     assert updated.status == "CANCELLED"
     assert not workspace.exists()
@@ -247,9 +243,7 @@ def test_reclaim_timed_out_marks_execution(tmp_path: Path) -> None:
         lease_seconds=30,
     )
     # Force-expire the lease file.
-    lease_path = (
-        tmp_path / ".issue-fix-bot" / "sandbox-leases" / f"{sandbox.lease_id}.json"
-    )
+    lease_path = tmp_path / ".issue-fix-bot" / "sandbox-leases" / f"{sandbox.lease_id}.json"
     assert lease_path.is_file()
     data = json.loads(lease_path.read_text(encoding="utf-8"))
     past = utc_now()
@@ -258,14 +252,10 @@ def test_reclaim_timed_out_marks_execution(tmp_path: Path) -> None:
     data["lease_expires_at"] = iso_utc(past - timedelta(seconds=10))
     lease_path.write_text(json.dumps(data), encoding="utf-8")
 
-    result = reclaim_timed_out(
-        store, tenant_id=tenant.id, repo_root=tmp_path
-    )
+    result = reclaim_timed_out(store, tenant_id=tenant.id, repo_root=tmp_path)
     assert sandbox.id in result["reclaimed_sandboxes"]
     assert execution.id in result["timed_out_executions"]
-    updated = store.get_agent_execution(
-        tenant_id=tenant.id, execution_id=execution.id
-    )
+    updated = store.get_agent_execution(tenant_id=tenant.id, execution_id=execution.id)
     assert updated is not None
     assert updated.status == "TIMED_OUT"
 

@@ -718,36 +718,72 @@ CREATE INDEX IF NOT EXISTS idx_repos_tenant ON repositories(tenant_id);
 CREATE INDEX IF NOT EXISTS idx_repos_project ON repositories(project_id);
 CREATE INDEX IF NOT EXISTS idx_requirements_tenant ON requirements(tenant_id, updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_requirements_project ON requirements(project_id, status);
-CREATE INDEX IF NOT EXISTS idx_requirements_source ON requirements(tenant_id, source_type, source_external_id);
-CREATE INDEX IF NOT EXISTS idx_project_contexts_tenant ON project_contexts(tenant_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_requirements_source ON requirements(
+    tenant_id, source_type, source_external_id
+);
+CREATE INDEX IF NOT EXISTS idx_project_contexts_tenant ON project_contexts(
+    tenant_id, updated_at DESC
+);
 CREATE INDEX IF NOT EXISTS idx_project_contexts_project ON project_contexts(project_id);
-CREATE INDEX IF NOT EXISTS idx_context_versions_context ON context_versions(context_id, version_no DESC);
-CREATE INDEX IF NOT EXISTS idx_development_plans_tenant ON development_plans(tenant_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_context_versions_context ON context_versions(
+    context_id, version_no DESC
+);
+CREATE INDEX IF NOT EXISTS idx_development_plans_tenant ON development_plans(
+    tenant_id, updated_at DESC
+);
 CREATE INDEX IF NOT EXISTS idx_development_plans_project ON development_plans(project_id, status);
 CREATE INDEX IF NOT EXISTS idx_plan_tasks_plan ON plan_tasks(plan_id, sort_order);
 CREATE INDEX IF NOT EXISTS idx_decisions_tenant ON decisions(tenant_id, status, updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_decisions_plan ON decisions(plan_id);
 CREATE INDEX IF NOT EXISTS idx_agent_templates_tenant ON agent_templates(tenant_id, enabled);
-CREATE INDEX IF NOT EXISTS idx_agent_template_versions_tpl ON agent_template_versions(template_id, version_no DESC);
-CREATE INDEX IF NOT EXISTS idx_agent_instances_tenant ON agent_instances(tenant_id, updated_at DESC);
-CREATE INDEX IF NOT EXISTS idx_orchestration_runs_tenant ON orchestration_runs(tenant_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_agent_template_versions_tpl ON agent_template_versions(
+    template_id, version_no DESC
+);
+CREATE INDEX IF NOT EXISTS idx_agent_instances_tenant ON agent_instances(
+    tenant_id, updated_at DESC
+);
+CREATE INDEX IF NOT EXISTS idx_orchestration_runs_tenant ON orchestration_runs(
+    tenant_id, updated_at DESC
+);
 CREATE INDEX IF NOT EXISTS idx_orchestration_runs_plan ON orchestration_runs(plan_id);
-CREATE INDEX IF NOT EXISTS idx_orchestration_assignments_run ON orchestration_assignments(run_id, sort_order);
+CREATE INDEX IF NOT EXISTS idx_orchestration_assignments_run ON orchestration_assignments(
+    run_id, sort_order
+);
 CREATE INDEX IF NOT EXISTS idx_orchestration_events_run ON orchestration_events(run_id, id);
-CREATE INDEX IF NOT EXISTS idx_agent_executions_tenant ON agent_executions(tenant_id, updated_at DESC);
-CREATE INDEX IF NOT EXISTS idx_agent_executions_instance ON agent_executions(agent_instance_id, created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_agent_executions_run ON agent_executions(orchestration_run_id, created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_sandbox_instances_tenant ON sandbox_instances(tenant_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_agent_executions_tenant ON agent_executions(
+    tenant_id, updated_at DESC
+);
+CREATE INDEX IF NOT EXISTS idx_agent_executions_instance ON agent_executions(
+    agent_instance_id, created_at DESC
+);
+CREATE INDEX IF NOT EXISTS idx_agent_executions_run ON agent_executions(
+    orchestration_run_id, created_at DESC
+);
+CREATE INDEX IF NOT EXISTS idx_sandbox_instances_tenant ON sandbox_instances(
+    tenant_id, updated_at DESC
+);
 CREATE INDEX IF NOT EXISTS idx_sandbox_instances_execution ON sandbox_instances(agent_execution_id);
-CREATE INDEX IF NOT EXISTS idx_integration_runs_tenant ON integration_runs(tenant_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_integration_runs_tenant ON integration_runs(
+    tenant_id, updated_at DESC
+);
 CREATE INDEX IF NOT EXISTS idx_integration_runs_orch ON integration_runs(orchestration_run_id);
-CREATE INDEX IF NOT EXISTS idx_integration_patches_run ON integration_patches(integration_run_id, created_at);
-CREATE INDEX IF NOT EXISTS idx_delivery_records_tenant ON delivery_records(tenant_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_integration_patches_run ON integration_patches(
+    integration_run_id, created_at
+);
+CREATE INDEX IF NOT EXISTS idx_delivery_records_tenant ON delivery_records(
+    tenant_id, updated_at DESC
+);
 CREATE INDEX IF NOT EXISTS idx_delivery_records_integration ON delivery_records(integration_run_id);
 CREATE INDEX IF NOT EXISTS idx_quality_runs_tenant ON quality_runs(tenant_id, updated_at DESC);
-CREATE INDEX IF NOT EXISTS idx_quality_runs_integration ON quality_runs(integration_run_id, created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_workflow_definitions_tenant ON workflow_definitions(tenant_id, updated_at DESC);
-CREATE INDEX IF NOT EXISTS idx_workflow_versions_def ON workflow_versions(definition_id, version_no DESC);
+CREATE INDEX IF NOT EXISTS idx_quality_runs_integration ON quality_runs(
+    integration_run_id, created_at DESC
+);
+CREATE INDEX IF NOT EXISTS idx_workflow_definitions_tenant ON workflow_definitions(
+    tenant_id, updated_at DESC
+);
+CREATE INDEX IF NOT EXISTS idx_workflow_versions_def ON workflow_versions(
+    definition_id, version_no DESC
+);
 CREATE INDEX IF NOT EXISTS idx_workflow_runs_tenant ON workflow_runs(tenant_id, updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_workflow_runs_orch ON workflow_runs(orchestration_run_id);
 CREATE INDEX IF NOT EXISTS idx_workflow_steps_run ON workflow_steps(run_id, sort_order);
@@ -910,15 +946,11 @@ class PlatformDB:
     def _ensure_audit_correlation_id(conn: sqlite3.Connection) -> None:
         tables = {
             row[0]
-            for row in conn.execute(
-                "SELECT name FROM sqlite_master WHERE type='table'"
-            ).fetchall()
+            for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
         }
         if "audit_logs" not in tables:
             return
-        audit_cols = {
-            row[1] for row in conn.execute("PRAGMA table_info(audit_logs)").fetchall()
-        }
+        audit_cols = {row[1] for row in conn.execute("PRAGMA table_info(audit_logs)").fetchall()}
         if "correlation_id" not in audit_cols:
             conn.execute("ALTER TABLE audit_logs ADD COLUMN correlation_id TEXT")
         conn.execute(
@@ -930,9 +962,7 @@ class PlatformDB:
     def _ensure_repository_project_id(conn: sqlite3.Connection) -> None:
         tables = {
             row[0]
-            for row in conn.execute(
-                "SELECT name FROM sqlite_master WHERE type='table'"
-            ).fetchall()
+            for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
         }
         if "repositories" not in tables:
             return
@@ -951,9 +981,7 @@ class PlatformDB:
             )
             """
         )
-        repo_cols = {
-            row[1] for row in conn.execute("PRAGMA table_info(repositories)").fetchall()
-        }
+        repo_cols = {row[1] for row in conn.execute("PRAGMA table_info(repositories)").fetchall()}
         if "project_id" not in repo_cols:
             conn.execute(
                 "ALTER TABLE repositories ADD COLUMN project_id INTEGER "
@@ -969,8 +997,7 @@ class PlatformDB:
             conn.execute("ALTER TABLE tasks ADD COLUMN github_run_url TEXT")
 
         provider_cols = {
-            row[1]
-            for row in conn.execute("PRAGMA table_info(provider_configs)").fetchall()
+            row[1] for row in conn.execute("PRAGMA table_info(provider_configs)").fetchall()
         }
         if "agent_backend" not in provider_cols:
             conn.execute("ALTER TABLE provider_configs ADD COLUMN agent_backend TEXT")
@@ -991,20 +1018,14 @@ class PlatformDB:
             )
             """
         )
-        conn.execute(
-            "CREATE INDEX IF NOT EXISTS idx_projects_tenant ON projects(tenant_id)"
-        )
-        repo_cols = {
-            row[1] for row in conn.execute("PRAGMA table_info(repositories)").fetchall()
-        }
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_projects_tenant ON projects(tenant_id)")
+        repo_cols = {row[1] for row in conn.execute("PRAGMA table_info(repositories)").fetchall()}
         if "project_id" not in repo_cols:
             conn.execute(
                 "ALTER TABLE repositories ADD COLUMN project_id INTEGER "
                 "REFERENCES projects(id) ON DELETE SET NULL"
             )
-        conn.execute(
-            "CREATE INDEX IF NOT EXISTS idx_repos_project ON repositories(project_id)"
-        )
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_repos_project ON repositories(project_id)")
 
         # Ensure every tenant has a default project; backfill unbound repos
         from datetime import UTC, datetime
@@ -1034,8 +1055,7 @@ class PlatformDB:
             else:
                 project_id = int(existing["id"])
             conn.execute(
-                "UPDATE repositories SET project_id = ? "
-                "WHERE tenant_id = ? AND project_id IS NULL",
+                "UPDATE repositories SET project_id = ? WHERE tenant_id = ? AND project_id IS NULL",
                 (project_id, tenant_id),
             )
 
@@ -1199,16 +1219,13 @@ class PlatformDB:
             "ON development_plans(project_id, status)"
         )
         conn.execute(
-            "CREATE INDEX IF NOT EXISTS idx_plan_tasks_plan "
-            "ON plan_tasks(plan_id, sort_order)"
+            "CREATE INDEX IF NOT EXISTS idx_plan_tasks_plan ON plan_tasks(plan_id, sort_order)"
         )
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_decisions_tenant "
             "ON decisions(tenant_id, status, updated_at DESC)"
         )
-        conn.execute(
-            "CREATE INDEX IF NOT EXISTS idx_decisions_plan ON decisions(plan_id)"
-        )
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_decisions_plan ON decisions(plan_id)")
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS agent_templates (
@@ -1257,7 +1274,8 @@ class PlatformDB:
               plan_id TEXT,
               plan_task_id TEXT,
               template_id TEXT NOT NULL REFERENCES agent_templates(id) ON DELETE CASCADE,
-              template_version_id TEXT NOT NULL REFERENCES agent_template_versions(id) ON DELETE CASCADE,
+              template_version_id TEXT NOT NULL
+                  REFERENCES agent_template_versions(id) ON DELETE CASCADE,
               name TEXT NOT NULL,
               status TEXT NOT NULL DEFAULT 'CREATED',
               prompt_override TEXT,
@@ -1356,8 +1374,7 @@ class PlatformDB:
             "ON orchestration_runs(tenant_id, updated_at DESC)"
         )
         conn.execute(
-            "CREATE INDEX IF NOT EXISTS idx_orchestration_runs_plan "
-            "ON orchestration_runs(plan_id)"
+            "CREATE INDEX IF NOT EXISTS idx_orchestration_runs_plan ON orchestration_runs(plan_id)"
         )
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_orchestration_assignments_run "
@@ -1685,8 +1702,7 @@ class PlatformDB:
             """
         )
         conn.execute(
-            "CREATE INDEX IF NOT EXISTS idx_skills_tenant "
-            "ON skills(tenant_id, updated_at DESC)"
+            "CREATE INDEX IF NOT EXISTS idx_skills_tenant ON skills(tenant_id, updated_at DESC)"
         )
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_skill_versions_skill "
@@ -1698,9 +1714,7 @@ class PlatformDB:
         )
 
         # OBS-001: correlation id on audit logs
-        audit_cols = {
-            row[1] for row in conn.execute("PRAGMA table_info(audit_logs)").fetchall()
-        }
+        audit_cols = {row[1] for row in conn.execute("PRAGMA table_info(audit_logs)").fetchall()}
         if "correlation_id" not in audit_cols:
             conn.execute("ALTER TABLE audit_logs ADD COLUMN correlation_id TEXT")
         conn.execute(
@@ -1737,14 +1751,12 @@ class PlatformDB:
             "ON usage_records(tenant_id, recorded_at DESC)"
         )
         conn.execute(
-            "CREATE INDEX IF NOT EXISTS idx_usage_records_task "
-            "ON usage_records(tenant_id, task_id)"
+            "CREATE INDEX IF NOT EXISTS idx_usage_records_task ON usage_records(tenant_id, task_id)"
         )
 
         # B2: Patch Artifact metadata on integration_patches
         patch_cols = {
-            row[1]
-            for row in conn.execute("PRAGMA table_info(integration_patches)").fetchall()
+            row[1] for row in conn.execute("PRAGMA table_info(integration_patches)").fetchall()
         }
         for col, decl in (
             ("apply_mode", "TEXT"),
@@ -1755,19 +1767,16 @@ class PlatformDB:
         ):
             if col not in patch_cols:
                 conn.execute(f"ALTER TABLE integration_patches ADD COLUMN {col} {decl}")
-        if "validation_status" in patch_cols or True:
-            # Backfill NULLs on upgraded DBs
-            conn.execute(
-                "UPDATE integration_patches SET validation_status='UNVALIDATED' "
-                "WHERE validation_status IS NULL OR validation_status=''"
-            )
+        # Backfill NULLs on upgraded DBs
+        conn.execute(
+            "UPDATE integration_patches SET validation_status='UNVALIDATED' "
+            "WHERE validation_status IS NULL OR validation_status=''"
+        )
 
         # B4: Assignment scheduler columns + agent concurrency
         asg_cols = {
             row[1]
-            for row in conn.execute(
-                "PRAGMA table_info(orchestration_assignments)"
-            ).fetchall()
+            for row in conn.execute("PRAGMA table_info(orchestration_assignments)").fetchall()
         }
         for col, decl in (
             ("priority", "INTEGER NOT NULL DEFAULT 0"),
@@ -1785,12 +1794,9 @@ class PlatformDB:
             ("completed_at", "TEXT"),
         ):
             if col not in asg_cols:
-                conn.execute(
-                    f"ALTER TABLE orchestration_assignments ADD COLUMN {col} {decl}"
-                )
+                conn.execute(f"ALTER TABLE orchestration_assignments ADD COLUMN {col} {decl}")
         inst_cols = {
-            row[1]
-            for row in conn.execute("PRAGMA table_info(agent_instances)").fetchall()
+            row[1] for row in conn.execute("PRAGMA table_info(agent_instances)").fetchall()
         }
         for col, decl in (
             ("max_concurrent_assignments", "INTEGER NOT NULL DEFAULT 1"),

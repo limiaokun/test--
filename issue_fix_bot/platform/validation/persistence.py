@@ -176,9 +176,7 @@ class ValidationStore:
             status="AVAILABLE",
         )
 
-    def upsert_suite_definition(
-        self, *, tenant_id: int, spec: dict[str, Any]
-    ) -> TestSuiteRow:
+    def upsert_suite_definition(self, *, tenant_id: int, spec: dict[str, Any]) -> TestSuiteRow:
         key = str(spec["key"]).strip()
         now = _utc_now()
         with self.db.connect() as conn:
@@ -241,9 +239,7 @@ class ValidationStore:
                     ),
                 )
             conn.commit()
-            suite_row = conn.execute(
-                "SELECT * FROM test_suites WHERE id=?", (suite_id,)
-            ).fetchone()
+            suite_row = conn.execute("SELECT * FROM test_suites WHERE id=?", (suite_id,)).fetchone()
         return _suite_from_row(suite_row)
 
     def list_suites(self, tenant_id: int, *, category: str | None = None) -> list[TestSuiteRow]:
@@ -338,9 +334,7 @@ class ValidationStore:
                 ),
             )
             conn.commit()
-            row = conn.execute(
-                "SELECT * FROM test_environments WHERE id=?", (env_id,)
-            ).fetchone()
+            row = conn.execute("SELECT * FROM test_environments WHERE id=?", (env_id,)).fetchone()
         return _env_from_row(row)
 
     def list_environments(self, tenant_id: int) -> list[TestEnvironmentRow]:
@@ -351,9 +345,7 @@ class ValidationStore:
             ).fetchall()
         return [_env_from_row(r) for r in rows]
 
-    def get_environment(
-        self, *, tenant_id: int, environment_id: str
-    ) -> TestEnvironmentRow | None:
+    def get_environment(self, *, tenant_id: int, environment_id: str) -> TestEnvironmentRow | None:
         with self.db.connect() as conn:
             row = conn.execute(
                 "SELECT * FROM test_environments WHERE id=? AND tenant_id=?",
@@ -378,9 +370,7 @@ class ValidationStore:
             if row is None:
                 return None
             cfg = (
-                json.dumps(config, ensure_ascii=False)
-                if config is not None
-                else row["config_json"]
+                json.dumps(config, ensure_ascii=False) if config is not None else row["config_json"]
             )
             conn.execute(
                 "UPDATE test_environments SET status=?, config_json=?, updated_at=? "
@@ -453,9 +443,7 @@ class ValidationStore:
                 ),
             )
             conn.commit()
-            row = conn.execute(
-                "SELECT * FROM test_runs WHERE id=?", (run_id,)
-            ).fetchone()
+            row = conn.execute("SELECT * FROM test_runs WHERE id=?", (run_id,)).fetchone()
         return _run_from_row(row)
 
     def get_run(self, *, tenant_id: int, run_id: str) -> TestRunRow | None:
@@ -521,9 +509,7 @@ class ValidationStore:
         if next_started is None:
             next_started = existing.started_at
         next_finished = finished_at if finished_at is not None else existing.finished_at
-        next_summary = (
-            summary if summary is not None else existing.summary
-        )
+        next_summary = summary if summary is not None else existing.summary
         with self.db.connect() as conn:
             conn.execute(
                 "UPDATE test_runs SET status=?, queue_job_id=?, cancel_requested=?, "
@@ -542,9 +528,7 @@ class ValidationStore:
                 ),
             )
             conn.commit()
-            row = conn.execute(
-                "SELECT * FROM test_runs WHERE id=?", (run_id,)
-            ).fetchone()
+            row = conn.execute("SELECT * FROM test_runs WHERE id=?", (run_id,)).fetchone()
         return None if row is None else _run_from_row(row)
 
     def create_case_run(
@@ -567,9 +551,7 @@ class ValidationStore:
                 (case_run_id, tenant_id, run_id, case_id, status, attempt, now, now),
             )
             conn.commit()
-            row = conn.execute(
-                "SELECT * FROM test_case_runs WHERE id=?", (case_run_id,)
-            ).fetchone()
+            row = conn.execute("SELECT * FROM test_case_runs WHERE id=?", (case_run_id,)).fetchone()
         return _case_run_from_row(row)
 
     def update_case_run(
@@ -606,9 +588,7 @@ class ValidationStore:
                         result if result is not None else existing.result,
                         ensure_ascii=False,
                     ),
-                    error_message
-                    if error_message is not None
-                    else existing.error_message,
+                    error_message if error_message is not None else existing.error_message,
                     now,
                     case_run_id,
                     tenant_id,
@@ -620,9 +600,7 @@ class ValidationStore:
             ).fetchone()
         return None if updated is None else _case_run_from_row(updated)
 
-    def list_case_runs(
-        self, *, tenant_id: int, run_id: str
-    ) -> list[TestCaseRunRow]:
+    def list_case_runs(self, *, tenant_id: int, run_id: str) -> list[TestCaseRunRow]:
         with self.db.connect() as conn:
             rows = conn.execute(
                 "SELECT * FROM test_case_runs WHERE tenant_id=? AND run_id=? "
@@ -719,14 +697,10 @@ class ValidationStore:
                 ),
             )
             conn.commit()
-            row = conn.execute(
-                "SELECT * FROM test_evidence WHERE id=?", (evidence_id,)
-            ).fetchone()
+            row = conn.execute("SELECT * FROM test_evidence WHERE id=?", (evidence_id,)).fetchone()
         return _evidence_from_row(row)
 
-    def list_evidence(
-        self, *, tenant_id: int, run_id: str
-    ) -> list[TestEvidenceRow]:
+    def list_evidence(self, *, tenant_id: int, run_id: str) -> list[TestEvidenceRow]:
         with self.db.connect() as conn:
             rows = conn.execute(
                 "SELECT * FROM test_evidence WHERE tenant_id=? AND run_id=? "

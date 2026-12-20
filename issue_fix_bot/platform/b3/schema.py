@@ -118,9 +118,7 @@ B3_0_MIGRATION_NOTES = (
 def apply_b3_0_schema(conn: sqlite3.Connection) -> None:
     """Idempotent DDL for B3.0 tables + seed dispatcher_singleton row."""
     conn.executescript(B3_0_SCHEMA_SQL)
-    row = conn.execute(
-        "SELECT 1 FROM dispatcher_singleton WHERE id = 'default'"
-    ).fetchone()
+    row = conn.execute("SELECT 1 FROM dispatcher_singleton WHERE id = 'default'").fetchone()
     if row is None:
         from issue_fix_bot.timeutil import iso_utc, utc_now
 

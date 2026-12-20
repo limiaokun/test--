@@ -50,9 +50,7 @@ def ensure_quality_for_publish(
     formal publish raises ``quality_skipped`` (must not silently pass).
     """
     command, _timeout = resolve_test_command(repo_root, repository=repository)
-    latest = store.latest_quality_run(
-        tenant_id=tenant_id, integration_run_id=integration_run_id
-    )
+    latest = store.latest_quality_run(tenant_id=tenant_id, integration_run_id=integration_run_id)
     if not command:
         if require_passed:
             # No configured tests: still require an explicit quality run marked SKIPPED
@@ -91,9 +89,7 @@ def run_integration_quality(
     if not workspace.is_dir():
         raise ValueError("integration_workspace_missing")
 
-    command, timeout = resolve_test_command(
-        repo_root, repository=run.repository
-    )
+    command, timeout = resolve_test_command(repo_root, repository=run.repository)
     if command_override is not None:
         command = command_override.strip() or None
 

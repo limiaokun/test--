@@ -97,11 +97,7 @@ def assert_artifacts_deliverable(
     current_delivery_attempt_id: str | None = None,
 ) -> None:
     """Raise PermitError if any non-terminal formal patch fails the gate."""
-    pending = [
-        p
-        for p in patches
-        if getattr(p, "status", None) not in _SKIP_STATUSES
-    ]
+    pending = [p for p in patches if getattr(p, "status", None) not in _SKIP_STATUSES]
     if not pending:
         return
     for patch in pending:

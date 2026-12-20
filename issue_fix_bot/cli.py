@@ -168,9 +168,7 @@ def _enforce_cli_execution_policy(context: RunContext, *, repo_root: Path) -> No
     is NOT claimed to have passed platform Policy approval.
     """
     bound = bool(
-        context.platform_plan_id
-        or context.platform_agent_instance_id
-        or context.platform_tenant_id
+        context.platform_plan_id or context.platform_agent_instance_id or context.platform_tenant_id
     )
     if not bound:
         print(
@@ -366,7 +364,9 @@ def _publish(args: argparse.Namespace) -> int:
                 message = f"检测到已有 PR，跳过重复发布：{published.pull_request_url}"
             else:
                 prefix = "CI 自动修复已完成" if context.mode == "ci_fix" else "修复已完成"
-                message = f"{prefix}并创建 Draft PR：{published.pull_request_url}\n\n请人工审查后再合并。"
+                message = (
+                    f"{prefix}并创建 Draft PR：{published.pull_request_url}\n\n请人工审查后再合并。"
+                )
             client.post_status(issue, _append_cost_footer(message, result, daily))
 
     maybe_index_cli_artifacts(
@@ -794,9 +794,7 @@ def build_parser() -> argparse.ArgumentParser:
         "runtime",
         help="detect local coding-agent CLIs usable as execution backends",
     )
-    runtime_sub = runtime_parser.add_subparsers(
-        dest="runtime_command", required=True
-    )
+    runtime_sub = runtime_parser.add_subparsers(dest="runtime_command", required=True)
     runtime_list_parser = runtime_sub.add_parser(
         "list",
         aliases=["doctor"],

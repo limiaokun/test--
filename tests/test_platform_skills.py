@@ -22,9 +22,7 @@ def _write_fleet(tmp_path: Path) -> None:
     github = tmp_path / ".github"
     github.mkdir(exist_ok=True)
     (github / "issue-fix-bot.fleet.yml").write_text(
-        "require_allowlist: false\n"
-        "queue_enabled: true\n"
-        "queue_directory: .issue-fix-bot/queue\n",
+        "require_allowlist: false\nqueue_enabled: true\nqueue_directory: .issue-fix-bot/queue\n",
         encoding="utf-8",
     )
 
@@ -51,9 +49,7 @@ def _auth(settings, store):
     tenant = store.primary_tenant_for_user(user.id)
     assert tenant is not None
     session = store.create_session(user_id=user.id, tenant_id=tenant.id)
-    cookie = build_set_cookie(
-        settings=settings, session_id=session.id, max_age_seconds=3600
-    )
+    cookie = build_set_cookie(settings=settings, session_id=session.id, max_age_seconds=3600)
     return {"Cookie": cookie.split(";", 1)[0]}, user, tenant
 
 
@@ -101,9 +97,7 @@ def test_builtin_skills_and_template_resolve(tmp_path: Path) -> None:
 
     templates = store.list_agent_templates(tenant.id)
     coder = next(t for t in templates if t.role == "coder")
-    loaded = resolve_skills_for_template(
-        store, tenant_id=tenant.id, template_id=coder.id
-    )
+    loaded = resolve_skills_for_template(store, tenant_id=tenant.id, template_id=coder.id)
     assert any(item.skill.slug == "patch-hygiene" for item in loaded)
     assert all(item.version.status == "PUBLISHED" for item in loaded)
 

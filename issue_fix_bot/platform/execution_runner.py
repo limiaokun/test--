@@ -91,9 +91,7 @@ def build_platform_run_context(
     if mode not in {"fix", "explain", "review", "ci_fix"}:
         mode = "fix"
 
-    effective = load_effective_bot_config(
-        repo_root, repository=repository, fleet_path=fleet_path
-    )
+    effective = load_effective_bot_config(repo_root, repository=repository, fleet_path=fleet_path)
     config = effective.config.model_copy(update={"sandbox": "local"})
     updates: dict[str, Any] = {}
     if isinstance(payload.get("fallback_models"), list):
@@ -354,9 +352,7 @@ def run_local_sandbox_job(
 
             result = run_agent(context, workspace, artifact_dir)
 
-        _enrich_sandbox_report(
-            artifact_dir, payload=payload, workspace=workspace, context=context
-        )
+        _enrich_sandbox_report(artifact_dir, payload=payload, workspace=workspace, context=context)
 
         # EXE-026: validate patch/commit artifacts before indexing as success.
         if result.status == "success" and context.mode not in {"explain", "review"}:
@@ -365,9 +361,7 @@ def run_local_sandbox_job(
                 validate_execution_artifacts,
             )
 
-            base = str(
-                payload.get("sandbox_base_commit") or context.base_sha or ""
-            ).strip()
+            base = str(payload.get("sandbox_base_commit") or context.base_sha or "").strip()
             validation = validate_execution_artifacts(
                 repo_dir=workspace,
                 artifact_dir=artifact_dir,
@@ -414,8 +408,7 @@ def run_local_sandbox_job(
                     task_id=job.id,
                     attempt_id=attempt.id if attempt else None,
                     agent_execution_id=execution_id,
-                    agent_instance_id=str(payload.get("agent_instance_id") or "")
-                    or None,
+                    agent_instance_id=str(payload.get("agent_instance_id") or "") or None,
                     correlation_id=str(payload.get("correlation_id") or "") or None,
                     source="artifact",
                     detail={"exit_status": result.exit_status},
@@ -425,9 +418,7 @@ def run_local_sandbox_job(
 
         # Persist artifact pointers onto sandbox hardening for UI.
         if sandbox_id:
-            sbx = platform_store.get_sandbox_instance(
-                tenant_id=tenant_id, sandbox_id=sandbox_id
-            )
+            sbx = platform_store.get_sandbox_instance(tenant_id=tenant_id, sandbox_id=sandbox_id)
             hardening = dict(sbx.hardening) if sbx and isinstance(sbx.hardening, dict) else {}
             hardening["artifact_dir"] = str(artifact_dir)
             hardening["changed_files"] = list(result.changed_files or [])

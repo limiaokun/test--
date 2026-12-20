@@ -41,8 +41,7 @@ def _boot(tmp: Path):
     tmp.mkdir(parents=True, exist_ok=True)
     (tmp / ".github").mkdir(parents=True, exist_ok=True)
     (tmp / ".github" / "issue-fix-bot.fleet.yml").write_text(
-        "require_allowlist: false\nqueue_enabled: true\n"
-        "queue_directory: .issue-fix-bot/queue\n",
+        "require_allowlist: false\nqueue_enabled: true\nqueue_directory: .issue-fix-bot/queue\n",
         encoding="utf-8",
     )
     env = {
@@ -65,9 +64,7 @@ def _auth(settings, store):
     tenant = store.primary_tenant_for_user(user.id)
     assert tenant is not None
     session = store.create_session(user_id=user.id, tenant_id=tenant.id)
-    cookie = build_set_cookie(
-        settings=settings, session_id=session.id, max_age_seconds=3600
-    )
+    cookie = build_set_cookie(settings=settings, session_id=session.id, max_age_seconds=3600)
     return {"Cookie": cookie.split(";", 1)[0]}, user, tenant
 
 
@@ -213,8 +210,8 @@ def test_rv01_formal_entry_no_bypass_parameter() -> None:
 
 def test_rv01_http_and_manager_are_only_formal_entries() -> None:
     """Formal Apply: HTTP → public entry; locked path also enforces gate."""
-    import issue_fix_bot.platform.integration_manager as im
     import issue_fix_bot.platform.http_api as http_api
+    import issue_fix_bot.platform.integration_manager as im
 
     # HTTP calls public entry (not locked helper directly)
     http_src = inspect.getsource(http_api._handle_platform_request_body)
@@ -230,9 +227,7 @@ def test_rv01_http_and_manager_are_only_formal_entries() -> None:
 
 
 def test_rv02_missing_triple_rejected_no_file_change(tmp_path: Path) -> None:
-    settings, store, env, headers, user, tenant, plan, run, ex, task_id = (
-        _approved_run(tmp_path)
-    )
+    settings, store, env, headers, user, tenant, plan, run, ex, task_id = _approved_run(tmp_path)
     store.add_integration_patch(
         tenant_id=tenant.id,
         integration_run_id=run.id,
@@ -255,16 +250,12 @@ def test_rv02_missing_triple_rejected_no_file_change(tmp_path: Path) -> None:
         )
     assert _tree_fingerprint(ws) == before
     assert not (ws / "feat.txt").exists()
-    patches = store.list_integration_patches(
-        tenant_id=tenant.id, integration_run_id=run.id
-    )
+    patches = store.list_integration_patches(tenant_id=tenant.id, integration_run_id=run.id)
     assert all(p.status == "PENDING" for p in patches)
 
 
 def test_rv03_execution_mismatch_rejected(tmp_path: Path) -> None:
-    settings, store, env, headers, user, tenant, plan, run, ex, task_id = (
-        _approved_run(tmp_path)
-    )
+    settings, store, env, headers, user, tenant, plan, run, ex, task_id = _approved_run(tmp_path)
     other = store.create_agent_execution(
         tenant_id=tenant.id,
         agent_instance_id=store.list_agent_instances(tenant.id, limit=5)[0].id,
@@ -274,9 +265,7 @@ def test_rv03_execution_mismatch_rejected(tmp_path: Path) -> None:
         status="SUCCEEDED",
         created_by=user.id,
     )
-    aid, gen = bind_succeeded_delivery_attempt(
-        store, tenant_id=tenant.id, execution_id=other.id
-    )
+    aid, gen = bind_succeeded_delivery_attempt(store, tenant_id=tenant.id, execution_id=other.id)
     store.add_integration_patch(
         tenant_id=tenant.id,
         integration_run_id=run.id,
@@ -300,9 +289,7 @@ def test_rv03_execution_mismatch_rejected(tmp_path: Path) -> None:
 
 
 def test_rv04_wrong_and_stale_generation_rejected(tmp_path: Path) -> None:
-    settings, store, env, headers, user, tenant, plan, run, ex, task_id = (
-        _approved_run(tmp_path)
-    )
+    settings, store, env, headers, user, tenant, plan, run, ex, task_id = _approved_run(tmp_path)
     aid, gen = bind_succeeded_delivery_attempt(
         store, tenant_id=tenant.id, execution_id=ex.id, generation=1
     )
@@ -328,15 +315,13 @@ def test_rv04_wrong_and_stale_generation_rejected(tmp_path: Path) -> None:
         )
 
     # stale: gen1 succeeded then gen2 succeeded; patch still cites gen1
-    settings2, store2, env2, headers2, user2, tenant2, plan2, run2, ex2, task2 = (
-        _approved_run(tmp_path / "stale")
+    settings2, store2, env2, headers2, user2, tenant2, plan2, run2, ex2, task2 = _approved_run(
+        tmp_path / "stale"
     )
     old_id, old_gen = bind_succeeded_delivery_attempt(
         store2, tenant_id=tenant2.id, execution_id=ex2.id, generation=1
     )
-    bind_succeeded_delivery_attempt(
-        store2, tenant_id=tenant2.id, execution_id=ex2.id, generation=2
-    )
+    bind_succeeded_delivery_attempt(store2, tenant_id=tenant2.id, execution_id=ex2.id, generation=2)
     store2.add_integration_patch(
         tenant_id=tenant2.id,
         integration_run_id=run2.id,
@@ -360,9 +345,7 @@ def test_rv04_wrong_and_stale_generation_rejected(tmp_path: Path) -> None:
 
 
 def test_rv05_non_succeeded_attempt_rejected(tmp_path: Path) -> None:
-    settings, store, env, headers, user, tenant, plan, run, ex, task_id = (
-        _approved_run(tmp_path)
-    )
+    settings, store, env, headers, user, tenant, plan, run, ex, task_id = _approved_run(tmp_path)
     repo = B3Repository(store.db)
     ws_key = f"ws/rv/{ex.id}"
     repo.upsert_workspace(workspace_key=ws_key, tenant_id=tenant.id)
@@ -395,9 +378,7 @@ def test_rv05_non_succeeded_attempt_rejected(tmp_path: Path) -> None:
             repo_root=tmp_path,
             actor_user_id=user.id,
         )
-    mark_attempt_terminal(
-        store.db, attempt_id=att.id, expected_generation=1, status="FAILED"
-    )
+    mark_attempt_terminal(store.db, attempt_id=att.id, expected_generation=1, status="FAILED")
     with pytest.raises(ValueError, match="artifact_gate_rejected"):
         apply_integration_patches(
             store,
@@ -409,12 +390,8 @@ def test_rv05_non_succeeded_attempt_rejected(tmp_path: Path) -> None:
 
 
 def test_rv06_valid_triple_allows_apply(tmp_path: Path) -> None:
-    settings, store, env, headers, user, tenant, plan, run, ex, task_id = (
-        _approved_run(tmp_path)
-    )
-    aid, gen = bind_succeeded_delivery_attempt(
-        store, tenant_id=tenant.id, execution_id=ex.id
-    )
+    settings, store, env, headers, user, tenant, plan, run, ex, task_id = _approved_run(tmp_path)
+    aid, gen = bind_succeeded_delivery_attempt(store, tenant_id=tenant.id, execution_id=ex.id)
     store.add_integration_patch(
         tenant_id=tenant.id,
         integration_run_id=run.id,
@@ -437,9 +414,7 @@ def test_rv06_valid_triple_allows_apply(tmp_path: Path) -> None:
     assert result.applied
     ws = integration_workspace_root(tmp_path, run.id)
     assert (ws / "feat.txt").read_text(encoding="utf-8").startswith("feature-line-A")
-    patches = store.list_integration_patches(
-        tenant_id=tenant.id, integration_run_id=run.id
-    )
+    patches = store.list_integration_patches(tenant_id=tenant.id, integration_run_id=run.id)
     assert any(p.status == "APPLIED" for p in patches)
 
 
@@ -447,9 +422,7 @@ def test_rv06_valid_triple_allows_apply(tmp_path: Path) -> None:
 
 
 def test_rv07_http_apply_rejects_missing_triple_no_files(tmp_path: Path) -> None:
-    settings, store, env, headers, user, tenant, plan, run, ex, task_id = (
-        _approved_run(tmp_path)
-    )
+    settings, store, env, headers, user, tenant, plan, run, ex, task_id = _approved_run(tmp_path)
     store.add_integration_patch(
         tenant_id=tenant.id,
         integration_run_id=run.id,
@@ -482,9 +455,7 @@ def test_rv07_http_apply_rejects_missing_triple_no_files(tmp_path: Path) -> None
 
 def test_rv09_reject_audit_evidence(tmp_path: Path) -> None:
     """Item 9: rejection should leave corresponding audit evidence."""
-    settings, store, env, headers, user, tenant, plan, run, ex, task_id = (
-        _approved_run(tmp_path)
-    )
+    settings, store, env, headers, user, tenant, plan, run, ex, task_id = _approved_run(tmp_path)
     store.add_integration_patch(
         tenant_id=tenant.id,
         integration_run_id=run.id,

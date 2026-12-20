@@ -228,15 +228,23 @@ def _check_live(base_url: str) -> list[CheckResult]:
         )
     )
     code, body = _http_json(f"{base}/ready")
-    ok = code == 200 and isinstance(body, dict) and body.get("status") in {
-        "ready",
-        "degraded",
-    }
+    ok = (
+        code == 200
+        and isinstance(body, dict)
+        and body.get("status")
+        in {
+            "ready",
+            "degraded",
+        }
+    )
     out.append(
         CheckResult(
             id="live.ready",
             ok=ok,
-            detail=f"status={code} payload_status={body.get('status') if isinstance(body, dict) else body}",
+            detail=(
+                f"status={code} "
+                f"payload_status={body.get('status') if isinstance(body, dict) else body}"
+            ),
         )
     )
     code, body = _http_json(f"{base}/api/setup/status")

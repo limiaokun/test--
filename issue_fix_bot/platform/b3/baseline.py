@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import contextlib
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from typing import Any
 
 from issue_fix_bot.platform.b3.permit import PermitError, set_tools_armed
 from issue_fix_bot.platform.db import PlatformDB
@@ -62,9 +64,7 @@ def inspect_baseline_from_evidence(evidence: dict[str, Any]) -> BaselineReport:
 
     B3.1a: evidence is constructed by tests/trusted path — not live docker inspect.
     """
-    if evidence.get("baseline_passed") is True and set(evidence.keys()) <= {
-        "baseline_passed"
-    }:
+    if evidence.get("baseline_passed") is True and set(evidence.keys()) <= {"baseline_passed"}:
         return BaselineReport(
             ok=False,
             errors=["client_baseline_passed_forbidden"],
@@ -87,9 +87,7 @@ def inspect_baseline_from_evidence(evidence: dict[str, Any]) -> BaselineReport:
         else:
             passed = bool(raw)
             ev = str(raw)
-        checks.append(
-            BaselineCheckResult(name=name, passed=passed, evidence=ev, required=True)
-        )
+        checks.append(BaselineCheckResult(name=name, passed=passed, evidence=ev, required=True))
         if not passed:
             errors.append(f"failed:{name}")
 
@@ -126,7 +124,7 @@ def arm_attempt_after_baseline(
     report = inspect_baseline_from_evidence(evidence)
     if not report.ok:
         # Ensure disarmed
-        try:
+        with contextlib.suppress(PermitError):
             set_tools_armed(
                 db,
                 attempt_id=attempt_id,
@@ -135,8 +133,6 @@ def arm_attempt_after_baseline(
                 auditor=auditor,
                 audit_detail={"report": report.as_dict(), "armed": False},
             )
-        except PermitError:
-            pass
         return report, None
 
     attempt = set_tools_armed(

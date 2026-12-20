@@ -94,9 +94,7 @@ def build_health_report(
                 "ok": setup.ready,
                 "ready": setup.ready,
                 "admin_initialized": setup.admin_initialized,
-                "errors": [
-                    c.id for c in setup.checks if not c.ok and c.level == "error"
-                ],
+                "errors": [c.id for c in setup.checks if not c.ok and c.level == "error"],
             }
             if not setup.ready:
                 blocking = True
@@ -124,6 +122,4 @@ def build_health_report(
         "setup_ready": (not blocking) and bool(oauth.get("ok")),
         "admin_initialized": bool(admin.get("initialized")),
     }
-    return HealthReport(
-        ok=ok, status=status, http_status=http_status, payload=payload
-    )
+    return HealthReport(ok=ok, status=status, http_status=http_status, payload=payload)

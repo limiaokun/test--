@@ -2,18 +2,25 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 from issue_fix_bot.github_app import (
-    load_app_credentials_from_env,
     list_installed_repositories,
+    load_app_credentials_from_env,
 )
 from issue_fix_bot.platform.artifacts import read_artifact_bytes, summarize_from_artifacts
-from issue_fix_bot.platform.bootstrap import create_platform
+from issue_fix_bot.platform.audit import audit_to_dict, record_audit
 from issue_fix_bot.platform.config import PlatformSettings
+from issue_fix_bot.platform.correlation import (
+    get_correlation_id,
+    reset_correlation_id,
+    resolve_correlation_id,
+    set_correlation_id,
+)
 from issue_fix_bot.platform.oauth import (
     build_authorize_url,
     exchange_code_for_token,
@@ -23,21 +30,14 @@ from issue_fix_bot.platform.oauth import (
     oauth_error_html,
     safe_oauth_error,
 )
+from issue_fix_bot.platform.overview import build_overview
+from issue_fix_bot.platform.provider_config import provider_public_dict, upsert_from_payload
 from issue_fix_bot.platform.session import (
     build_clear_cookie,
     build_set_cookie,
     session_id_from_headers,
 )
 from issue_fix_bot.platform.store import PlatformStore, SessionRow, TenantRow, UserRow
-from issue_fix_bot.platform.audit import audit_to_dict, record_audit
-from issue_fix_bot.platform.correlation import (
-    get_correlation_id,
-    reset_correlation_id,
-    resolve_correlation_id,
-    set_correlation_id,
-)
-from issue_fix_bot.platform.overview import build_overview
-from issue_fix_bot.platform.provider_config import provider_public_dict, upsert_from_payload
 from issue_fix_bot.platform.tasks import parse_client_payload, task_to_dict
 
 _TASK_ID_RE = re.compile(r"^/api/tasks/([^/]+)$")
@@ -51,21 +51,15 @@ _PROJECT_ID_RE = re.compile(r"^/api/projects/(\d+)$")
 _REQUIREMENT_ID_RE = re.compile(r"^/api/requirements/([^/]+)$")
 _CONTEXT_ID_RE = re.compile(r"^/api/contexts/([^/]+)$")
 _CONTEXT_VERSION_RE = re.compile(r"^/api/contexts/([^/]+)/versions/([^/]+)$")
-_CONTEXT_CONFIRM_RE = re.compile(
-    r"^/api/contexts/([^/]+)/versions/([^/]+)/confirm$"
-)
+_CONTEXT_CONFIRM_RE = re.compile(r"^/api/contexts/([^/]+)/versions/([^/]+)/confirm$")
 _PLAN_ID_RE = re.compile(r"^/api/plans/([^/]+)$")
 _DECISION_ID_RE = re.compile(r"^/api/decisions/([^/]+)$")
 _DECISION_RESOLVE_RE = re.compile(r"^/api/decisions/([^/]+)/resolve$")
 _AGENT_TEMPLATE_ID_RE = re.compile(r"^/api/agents/templates/([^/]+)$")
 _AGENT_INSTANCE_ID_RE = re.compile(r"^/api/agents/instances/([^/]+)$")
-_AGENT_INSTANCE_EXECUTE_RE = re.compile(
-    r"^/api/agents/instances/([^/]+)/execute$"
-)
+_AGENT_INSTANCE_EXECUTE_RE = re.compile(r"^/api/agents/instances/([^/]+)/execute$")
 _AGENT_EXECUTION_ID_RE = re.compile(r"^/api/agents/executions/([^/]+)$")
-_AGENT_EXECUTION_CANCEL_RE = re.compile(
-    r"^/api/agents/executions/([^/]+)/cancel$"
-)
+_AGENT_EXECUTION_CANCEL_RE = re.compile(r"^/api/agents/executions/([^/]+)/cancel$")
 _SANDBOX_ID_RE = re.compile(r"^/api/sandboxes/([^/]+)$")
 _SANDBOX_RELEASE_RE = re.compile(r"^/api/sandboxes/([^/]+)/release$")
 _INTEGRATION_ID_RE = re.compile(r"^/api/integrations/([^/]+)$")
@@ -75,19 +69,15 @@ _INTEGRATION_ACTION_RE = re.compile(
 _DELIVERY_ID_RE = re.compile(r"^/api/deliveries/([^/]+)$")
 _DELIVERY_PUBLISH_RE = re.compile(r"^/api/deliveries/([^/]+)/publish$")
 _WORKFLOW_ID_RE = re.compile(r"^/api/workflows/([^/]+)$")
-_WORKFLOW_ACTION_RE = re.compile(
-    r"^/api/workflows/([^/]+)/(start|pause|resume|cancel|advance)$"
-)
+_WORKFLOW_ACTION_RE = re.compile(r"^/api/workflows/([^/]+)/(start|pause|resume|cancel|advance)$")
 _SKILL_ID_RE = re.compile(r"^/api/skills/([^/]+)$")
 _TRACE_ID_RE = re.compile(r"^/api/traces/([^/]+)$")
-_SKILL_ACTION_RE = re.compile(
-    r"^/api/skills/([^/]+)/(publish|enable|disable|grant|revoke)$"
-)
-_AGENT_TEMPLATE_SKILLS_RE = re.compile(
-    r"^/api/agents/templates/([^/]+)/skills$"
-)
+_SKILL_ACTION_RE = re.compile(r"^/api/skills/([^/]+)/(publish|enable|disable|grant|revoke)$")
+_AGENT_TEMPLATE_SKILLS_RE = re.compile(r"^/api/agents/templates/([^/]+)/skills$")
 _ORCH_ID_RE = re.compile(r"^/api/orchestrations/([^/]+)$")
-_ORCH_ACTION_RE = re.compile(r"^/api/orchestrations/([^/]+)/(start|pause|resume|cancel|complete|replan|tick)$")
+_ORCH_ACTION_RE = re.compile(
+    r"^/api/orchestrations/([^/]+)/(start|pause|resume|cancel|complete|replan|tick)$"
+)
 _ASSIGNMENT_ID_RE = re.compile(r"^/api/assignments/([^/]+)$")
 _ASSIGNMENT_ACTION_RE = re.compile(r"^/api/assignments/([^/]+)/(cancel)$")
 
@@ -334,23 +324,17 @@ def _orchestration_assignment_dict(assignment) -> dict[str, Any]:
         "parallel_group": assignment.parallel_group,
         "depends_on": assignment.depends_on,
         "status": assignment.status,
-        "status_alias": (
-            "ASSIGNED" if assignment.status == "READY" else assignment.status
-        ),
+        "status_alias": ("ASSIGNED" if assignment.status == "READY" else assignment.status),
         "sort_order": assignment.sort_order,
         "priority": getattr(assignment, "priority", 0) or 0,
-        "required_capabilities": list(
-            getattr(assignment, "required_capabilities", None) or []
-        ),
+        "required_capabilities": list(getattr(assignment, "required_capabilities", None) or []),
         "retry_count": getattr(assignment, "retry_count", 0) or 0,
         "max_retries": getattr(assignment, "max_retries", 2) or 2,
         "failure_reason": getattr(assignment, "failure_reason", None),
         "dispatch_attempt_id": getattr(assignment, "dispatch_attempt_id", None),
         "queue_job_id": getattr(assignment, "queue_job_id", None),
         "platform_task_id": getattr(assignment, "platform_task_id", None),
-        "completion_execution_id": getattr(
-            assignment, "completion_execution_id", None
-        ),
+        "completion_execution_id": getattr(assignment, "completion_execution_id", None),
         "concurrency_released": getattr(assignment, "concurrency_released", 0) or 0,
         "queued_at": getattr(assignment, "queued_at", None),
         "started_at": getattr(assignment, "started_at", None),
@@ -604,9 +588,7 @@ def _repo_dict(repo) -> dict[str, Any]:
     }
 
 
-def _repositories_with_stats(
-    store: PlatformStore, *, tenant_id: int
-) -> list[dict[str, Any]]:
+def _repositories_with_stats(store: PlatformStore, *, tenant_id: int) -> list[dict[str, Any]]:
     stats = store.task_stats_by_repository(tenant_id=tenant_id)
     empty = {"task_count": 0, "active_task_count": 0, "last_task_at": None}
     rows: list[dict[str, Any]] = []
@@ -617,9 +599,7 @@ def _repositories_with_stats(
     return rows
 
 
-def _tasks_with_recovery(
-    store: PlatformStore, tasks, *, repo_root: Path
-) -> list[dict[str, Any]]:
+def _tasks_with_recovery(store: PlatformStore, tasks, *, repo_root: Path) -> list[dict[str, Any]]:
     from issue_fix_bot.platform.recovery import describe_task_recovery
     from issue_fix_bot.queue import create_job_queue, load_queue_settings
 
@@ -632,9 +612,7 @@ def _tasks_with_recovery(
     return rows
 
 
-def _model_settings_payload(
-    store: PlatformStore, *, tenant_id: int, settings
-) -> dict[str, Any]:
+def _model_settings_payload(store: PlatformStore, *, tenant_id: int, settings) -> dict[str, Any]:
     return provider_public_dict(
         store.get_provider_config(tenant_id),
         config_secret=settings.config_secret,
@@ -700,9 +678,7 @@ def require_user(ctx: PlatformContext) -> PlatformResponse | None:
 
 
 def platform_me_payload(ctx: PlatformContext) -> dict[str, Any]:
-    installations = (
-        ctx.store.list_installations(ctx.tenant.id) if ctx.tenant else []
-    )
+    installations = ctx.store.list_installations(ctx.tenant.id) if ctx.tenant else []
     repos = ctx.store.list_repositories(ctx.tenant.id) if ctx.tenant else []
     return {
         "authenticated": ctx.user is not None,
@@ -726,9 +702,7 @@ def platform_me_payload(ctx: PlatformContext) -> dict[str, Any]:
             "name": ctx.tenant.name,
         },
         "projects": (
-            [_project_dict(p) for p in ctx.store.list_projects(ctx.tenant.id)]
-            if ctx.tenant
-            else []
+            [_project_dict(p) for p in ctx.store.list_projects(ctx.tenant.id)] if ctx.tenant else []
         ),
         "github": {
             "app_install_url": github_app_install_url(ctx.settings),
@@ -746,12 +720,8 @@ def platform_me_payload(ctx: PlatformContext) -> dict[str, Any]:
         "onboarding": {
             "needs_login": ctx.user is None,
             "needs_app": ctx.user is not None and not installations,
-            "needs_repo": ctx.user is not None
-            and bool(installations)
-            and not repos,
-            "complete": ctx.user is not None
-            and bool(installations)
-            and bool(repos),
+            "needs_repo": ctx.user is not None and bool(installations) and not repos,
+            "complete": ctx.user is not None and bool(installations) and bool(repos),
         },
     }
 
@@ -819,7 +789,9 @@ def _handle_platform_request_body(
     route = parsed.path
     query = parse_qs(parsed.query)
     ctx = resolve_context(settings=settings, store=store, headers=headers)
-    root = Path(repo_root) if repo_root is not None else Path(settings.db_path).resolve().parent.parent
+    root = (
+        Path(repo_root) if repo_root is not None else Path(settings.db_path).resolve().parent.parent
+    )
 
     if route.startswith("/api/validation"):
         from issue_fix_bot.platform.validation.http_routes import handle_validation_request
@@ -877,10 +849,7 @@ def _handle_platform_request_body(
         if not expected.strip():
             expected = _os.environ.get("ISSUE_FIX_BOT_LOGIN_RECOVERY_TOKEN") or ""
         provided = (query.get("token") or [""])[0]
-        if (
-            not expected.strip()
-            or not _hmac.compare_digest(provided, expected.strip())
-        ):
+        if not expected.strip() or not _hmac.compare_digest(provided, expected.strip()):
             return PlatformResponse(
                 403,
                 oauth_error_html(
@@ -1164,9 +1133,7 @@ def _handle_platform_request_body(
             "true",
             "yes",
         }
-        projects = store.list_projects(
-            ctx.tenant.id, include_archived=include_archived
-        )
+        projects = store.list_projects(ctx.tenant.id, include_archived=include_archived)
         return PlatformResponse(
             200, _json_bytes({"projects": [_project_dict(p) for p in projects]})
         )
@@ -1282,9 +1249,7 @@ def _handle_platform_request_body(
         )
         return PlatformResponse(
             200,
-            _json_bytes(
-                {"requirements": [_requirement_dict(r) for r in requirements]}
-            ),
+            _json_bytes({"requirements": [_requirement_dict(r) for r in requirements]}),
         )
 
     if method == "POST" and route == "/api/requirements":
@@ -1338,9 +1303,7 @@ def _handle_platform_request_body(
                     else "platform"
                 ),
                 source_external_id=(
-                    raw_source_external_id
-                    if isinstance(raw_source_external_id, str)
-                    else None
+                    raw_source_external_id if isinstance(raw_source_external_id, str) else None
                 ),
                 source_url=raw_source_url if isinstance(raw_source_url, str) else None,
                 repository=raw_repo if isinstance(raw_repo, str) else None,
@@ -1375,9 +1338,7 @@ def _handle_platform_request_body(
             return denied
         assert ctx.tenant is not None
         requirement_id = requirement_match.group(1)
-        requirement = store.get_requirement(
-            tenant_id=ctx.tenant.id, requirement_id=requirement_id
-        )
+        requirement = store.get_requirement(tenant_id=ctx.tenant.id, requirement_id=requirement_id)
         if requirement is None:
             return PlatformResponse(404, _json_bytes({"error": "not_found"}))
         if method == "GET":
@@ -1402,15 +1363,11 @@ def _handle_platform_request_body(
                 tenant_id=ctx.tenant.id,
                 requirement_id=requirement_id,
                 title=payload.get("title") if "title" in payload else None,
-                description=(
-                    payload.get("description") if "description" in payload else None
-                ),
+                description=(payload.get("description") if "description" in payload else None),
                 req_type=str(req_type) if req_type is not None else None,
                 priority=str(priority) if priority is not None else None,
                 status=str(status) if status is not None else None,
-                repository=(
-                    payload.get("repository") if "repository" in payload else None
-                ),
+                repository=(payload.get("repository") if "repository" in payload else None),
             )
             assert updated is not None
             assert ctx.user is not None
@@ -1525,9 +1482,7 @@ def _handle_platform_request_body(
                 scanner_version=SCANNER_VERSION,
                 created_by=ctx.user.id,
             )
-            context = store.get_project_context(
-                tenant_id=ctx.tenant.id, context_id=context.id
-            )
+            context = store.get_project_context(tenant_id=ctx.tenant.id, context_id=context.id)
         except ValueError as exc:
             return PlatformResponse(400, _json_bytes({"error": str(exc)}))
         assert context is not None
@@ -1565,9 +1520,7 @@ def _handle_platform_request_body(
         context_id, version_id = context_confirm.group(1), context_confirm.group(2)
         if method != "POST":
             return PlatformResponse(405, _json_bytes({"error": "method_not_allowed"}))
-        context = store.get_project_context(
-            tenant_id=ctx.tenant.id, context_id=context_id
-        )
+        context = store.get_project_context(tenant_id=ctx.tenant.id, context_id=context_id)
         if context is None:
             return PlatformResponse(404, _json_bytes({"error": "not_found"}))
         try:
@@ -1580,9 +1533,7 @@ def _handle_platform_request_body(
             return PlatformResponse(400, _json_bytes({"error": str(exc)}))
         if version is None or version.context_id != context_id:
             return PlatformResponse(404, _json_bytes({"error": "not_found"}))
-        context = store.get_project_context(
-            tenant_id=ctx.tenant.id, context_id=context_id
-        )
+        context = store.get_project_context(tenant_id=ctx.tenant.id, context_id=context_id)
         assert context is not None
         record_audit(
             store,
@@ -1614,20 +1565,14 @@ def _handle_platform_request_body(
             context_version_match.group(1),
             context_version_match.group(2),
         )
-        context = store.get_project_context(
-            tenant_id=ctx.tenant.id, context_id=context_id
-        )
+        context = store.get_project_context(tenant_id=ctx.tenant.id, context_id=context_id)
         if context is None:
             return PlatformResponse(404, _json_bytes({"error": "not_found"}))
-        version = store.get_context_version(
-            tenant_id=ctx.tenant.id, version_id=version_id
-        )
+        version = store.get_context_version(tenant_id=ctx.tenant.id, version_id=version_id)
         if version is None or version.context_id != context_id:
             return PlatformResponse(404, _json_bytes({"error": "not_found"}))
         if method == "GET":
-            return PlatformResponse(
-                200, _json_bytes({"version": _context_version_dict(version)})
-            )
+            return PlatformResponse(200, _json_bytes({"version": _context_version_dict(version)}))
         if method == "PATCH":
             try:
                 payload = json.loads(body.decode("utf-8") or "{}")
@@ -1645,9 +1590,7 @@ def _handle_platform_request_body(
                     package=package,
                     notes=notes if isinstance(notes, str) or notes is None else None,
                     commit_sha=(
-                        commit_sha
-                        if isinstance(commit_sha, str) or commit_sha is None
-                        else None
+                        commit_sha if isinstance(commit_sha, str) or commit_sha is None else None
                     ),
                 )
             except ValueError as exc:
@@ -1675,15 +1618,11 @@ def _handle_platform_request_body(
             return denied
         assert ctx.tenant is not None
         context_id = context_match.group(1)
-        context = store.get_project_context(
-            tenant_id=ctx.tenant.id, context_id=context_id
-        )
+        context = store.get_project_context(tenant_id=ctx.tenant.id, context_id=context_id)
         if context is None:
             return PlatformResponse(404, _json_bytes({"error": "not_found"}))
         if method == "GET":
-            versions = store.list_context_versions(
-                tenant_id=ctx.tenant.id, context_id=context_id
-            )
+            versions = store.list_context_versions(tenant_id=ctx.tenant.id, context_id=context_id)
             current = None
             if context.current_version_id:
                 current = store.get_context_version(
@@ -1700,9 +1639,7 @@ def _handle_platform_request_body(
                             None if current is None else _context_version_dict(current)
                         ),
                         "latest_draft": (
-                            None
-                            if latest_draft is None
-                            else _context_version_dict(latest_draft)
+                            None if latest_draft is None else _context_version_dict(latest_draft)
                         ),
                         "versions": [_context_version_dict(v) for v in versions],
                     }
@@ -1727,9 +1664,7 @@ def _handle_platform_request_body(
             project_id=project_id,
             status=status_raw or None,
         )
-        return PlatformResponse(
-            200, _json_bytes({"plans": [_plan_dict(p) for p in plans]})
-        )
+        return PlatformResponse(200, _json_bytes({"plans": [_plan_dict(p) for p in plans]}))
 
     if method == "POST" and route == "/api/plans":
         denied = require_user(ctx)
@@ -1756,18 +1691,14 @@ def _handle_platform_request_body(
             try:
                 estimated_cost_usd = float(payload["estimated_cost_usd"])
             except (TypeError, ValueError):
-                return PlatformResponse(
-                    400, _json_bytes({"error": "invalid_estimated_cost"})
-                )
+                return PlatformResponse(400, _json_bytes({"error": "invalid_estimated_cost"}))
         try:
             plan, plan_tasks, decision = store.create_development_plan(
                 tenant_id=ctx.tenant.id,
                 project_id=project_id,
                 title=title,
                 goal=payload.get("goal") if isinstance(payload.get("goal"), str) else None,
-                scope=(
-                    payload.get("scope") if isinstance(payload.get("scope"), str) else None
-                ),
+                scope=(payload.get("scope") if isinstance(payload.get("scope"), str) else None),
                 tech_approach=(
                     payload.get("tech_approach")
                     if isinstance(payload.get("tech_approach"), str)
@@ -1828,9 +1759,7 @@ def _handle_platform_request_body(
             return PlatformResponse(404, _json_bytes({"error": "not_found"}))
         if method == "GET":
             tasks = store.list_plan_tasks(tenant_id=ctx.tenant.id, plan_id=plan_id)
-            decisions = store.list_decisions(
-                ctx.tenant.id, plan_id=plan_id, limit=20
-            )
+            decisions = store.list_decisions(ctx.tenant.id, plan_id=plan_id, limit=20)
             return PlatformResponse(
                 200,
                 _json_bytes(
@@ -1848,9 +1777,7 @@ def _handle_platform_request_body(
             return denied
         assert ctx.tenant is not None
         status_raw = (query.get("status") or [""])[0].strip()
-        decisions = store.list_decisions(
-            ctx.tenant.id, status=status_raw or None
-        )
+        decisions = store.list_decisions(ctx.tenant.id, status=status_raw or None)
         return PlatformResponse(
             200,
             _json_bytes({"decisions": [_decision_dict(d) for d in decisions]}),
@@ -1910,15 +1837,11 @@ def _handle_platform_request_body(
         if denied:
             return denied
         assert ctx.tenant is not None
-        decision = store.get_decision(
-            tenant_id=ctx.tenant.id, decision_id=decision_match.group(1)
-        )
+        decision = store.get_decision(tenant_id=ctx.tenant.id, decision_id=decision_match.group(1))
         if decision is None:
             return PlatformResponse(404, _json_bytes({"error": "not_found"}))
         if method == "GET":
-            return PlatformResponse(
-                200, _json_bytes({"decision": _decision_dict(decision)})
-            )
+            return PlatformResponse(200, _json_bytes({"decision": _decision_dict(decision)}))
 
     if method == "GET" and route == "/api/agents/templates":
         denied = require_user(ctx)
@@ -1931,9 +1854,7 @@ def _handle_platform_request_body(
             "yes",
         }
         store.ensure_builtin_agent_templates(ctx.tenant.id)
-        templates = store.list_agent_templates(
-            ctx.tenant.id, include_disabled=include_disabled
-        )
+        templates = store.list_agent_templates(ctx.tenant.id, include_disabled=include_disabled)
         return PlatformResponse(
             200,
             _json_bytes({"templates": [_agent_template_dict(t) for t in templates]}),
@@ -1957,9 +1878,7 @@ def _handle_platform_request_body(
         if not isinstance(caps, list) or not isinstance(tools, list):
             return PlatformResponse(400, _json_bytes({"error": "invalid_capabilities_or_tools"}))
         try:
-            max_steps = (
-                int(payload["max_steps"]) if payload.get("max_steps") is not None else None
-            )
+            max_steps = int(payload["max_steps"]) if payload.get("max_steps") is not None else None
             timeout_seconds = (
                 int(payload["timeout_seconds"])
                 if payload.get("timeout_seconds") is not None
@@ -2016,9 +1935,7 @@ def _handle_platform_request_body(
         assert ctx.tenant is not None
         template_id = agent_template_match.group(1)
         store.ensure_builtin_agent_templates(ctx.tenant.id)
-        template = store.get_agent_template(
-            tenant_id=ctx.tenant.id, template_id=template_id
-        )
+        template = store.get_agent_template(tenant_id=ctx.tenant.id, template_id=template_id)
         if template is None:
             return PlatformResponse(404, _json_bytes({"error": "not_found"}))
         if method == "GET":
@@ -2034,13 +1951,9 @@ def _handle_platform_request_body(
                     {
                         "template": _agent_template_dict(template),
                         "latest_version": (
-                            None
-                            if latest is None
-                            else _agent_template_version_dict(latest)
+                            None if latest is None else _agent_template_version_dict(latest)
                         ),
-                        "versions": [
-                            _agent_template_version_dict(v) for v in versions
-                        ],
+                        "versions": [_agent_template_version_dict(v) for v in versions],
                     }
                 ),
             )
@@ -2078,14 +1991,10 @@ def _handle_platform_request_body(
             return denied
         assert ctx.tenant is not None
         template_id = (query.get("template_id") or [""])[0].strip() or None
-        instances = store.list_agent_instances(
-            ctx.tenant.id, template_id=template_id
-        )
+        instances = store.list_agent_instances(ctx.tenant.id, template_id=template_id)
         return PlatformResponse(
             200,
-            _json_bytes(
-                {"instances": [_agent_instance_dict(i) for i in instances]}
-            ),
+            _json_bytes({"instances": [_agent_instance_dict(i) for i in instances]}),
         )
 
     if method == "POST" and route == "/api/agents/instances":
@@ -2120,9 +2029,7 @@ def _handle_platform_request_body(
                 ),
                 project_id=project_id,
                 plan_id=(
-                    payload.get("plan_id")
-                    if isinstance(payload.get("plan_id"), str)
-                    else None
+                    payload.get("plan_id") if isinstance(payload.get("plan_id"), str) else None
                 ),
                 plan_task_id=(
                     payload.get("plan_task_id")
@@ -2193,9 +2100,7 @@ def _handle_platform_request_body(
                 try:
                     issue_number = int(payload.get("issue_number"))
                 except (TypeError, ValueError):
-                    return PlatformResponse(
-                        400, _json_bytes({"error": "invalid_issue_number"})
-                    )
+                    return PlatformResponse(400, _json_bytes({"error": "invalid_issue_number"}))
             collect_only = bool(payload.get("collect_only"))
         from issue_fix_bot.platform.runtime_adapter import execute_agent_instance
 
@@ -2250,11 +2155,7 @@ def _handle_platform_request_body(
                         else None
                     ),
                     "task": task_to_dict(result.task) if result.task else None,
-                    "sandbox": (
-                        _sandbox_instance_dict(result.sandbox)
-                        if result.sandbox
-                        else None
-                    ),
+                    "sandbox": (_sandbox_instance_dict(result.sandbox) if result.sandbox else None),
                 }
             ),
         )
@@ -2281,9 +2182,7 @@ def _handle_platform_request_body(
         )
         return PlatformResponse(
             200,
-            _json_bytes(
-                {"executions": [_agent_execution_dict(e) for e in executions]}
-            ),
+            _json_bytes({"executions": [_agent_execution_dict(e) for e in executions]}),
         )
 
     execution_cancel = _AGENT_EXECUTION_CANCEL_RE.match(route)
@@ -2303,9 +2202,7 @@ def _handle_platform_request_body(
             reason="cancelled from console",
         )
         if not result.get("ok"):
-            return PlatformResponse(
-                404, _json_bytes({"error": result.get("error") or "not_found"})
-            )
+            return PlatformResponse(404, _json_bytes({"error": result.get("error") or "not_found"}))
         record_audit(
             store,
             tenant_id=ctx.tenant.id,
@@ -2353,9 +2250,7 @@ def _handle_platform_request_body(
                 _json_bytes(
                     {
                         "instance": _agent_instance_dict(instance),
-                        "executions": [
-                            _agent_execution_dict(e) for e in executions
-                        ],
+                        "executions": [_agent_execution_dict(e) for e in executions],
                     }
                 ),
             )
@@ -2367,9 +2262,7 @@ def _handle_platform_request_body(
         assert ctx.tenant is not None
         plan_id = (query.get("plan_id") or [""])[0].strip() or None
         status_raw = (query.get("status") or [""])[0].strip() or None
-        runs = store.list_orchestration_runs(
-            ctx.tenant.id, plan_id=plan_id, status=status_raw
-        )
+        runs = store.list_orchestration_runs(ctx.tenant.id, plan_id=plan_id, status=status_raw)
         return PlatformResponse(
             200,
             _json_bytes({"orchestrations": [_orchestration_dict(r) for r in runs]}),
@@ -2416,9 +2309,7 @@ def _handle_platform_request_body(
                 {
                     "ok": True,
                     "orchestration": _orchestration_dict(run),
-                    "assignments": [
-                        _orchestration_assignment_dict(a) for a in assignments
-                    ],
+                    "assignments": [_orchestration_assignment_dict(a) for a in assignments],
                     "instances": [_agent_instance_dict(i) for i in instances],
                 }
             ),
@@ -2459,17 +2350,13 @@ def _handle_platform_request_body(
                 )
                 for d in tick_results:
                     if d.ok and d.execute is not None:
-                        executions_out.append(
-                            _agent_execution_dict(d.execute.execution)
-                        )
+                        executions_out.append(_agent_execution_dict(d.execute.execution))
                     if d.assignment is not None:
                         dispatched_out.append(
                             {
                                 "ok": d.ok,
                                 "error": d.error,
-                                "assignment": _orchestration_assignment_dict(
-                                    d.assignment
-                                ),
+                                "assignment": _orchestration_assignment_dict(d.assignment),
                             }
                         )
             except ValueError:
@@ -2561,9 +2448,7 @@ def _handle_platform_request_body(
             assignments = store.list_orchestration_assignments(
                 tenant_id=ctx.tenant.id, run_id=run_id
             )
-            events = store.list_orchestration_events(
-                tenant_id=ctx.tenant.id, run_id=run_id
-            )
+            events = store.list_orchestration_events(tenant_id=ctx.tenant.id, run_id=run_id)
             executions = store.list_agent_executions(
                 ctx.tenant.id, orchestration_run_id=run_id, limit=100
             )
@@ -2572,13 +2457,9 @@ def _handle_platform_request_body(
                 _json_bytes(
                     {
                         "orchestration": _orchestration_dict(run),
-                        "assignments": [
-                            _orchestration_assignment_dict(a) for a in assignments
-                        ],
+                        "assignments": [_orchestration_assignment_dict(a) for a in assignments],
                         "events": [_orchestration_event_dict(e) for e in events],
-                        "executions": [
-                            _agent_execution_dict(e) for e in executions
-                        ],
+                        "executions": [_agent_execution_dict(e) for e in executions],
                     }
                 ),
             )
@@ -2654,9 +2535,7 @@ def _handle_platform_request_body(
         )
         return PlatformResponse(
             200,
-            _json_bytes(
-                {"sandboxes": [_sandbox_instance_dict(s) for s in sandboxes]}
-            ),
+            _json_bytes({"sandboxes": [_sandbox_instance_dict(s) for s in sandboxes]}),
         )
 
     if method == "POST" and route == "/api/sandboxes/reclaim":
@@ -2667,9 +2546,7 @@ def _handle_platform_request_body(
         assert ctx.user is not None
         from issue_fix_bot.platform.execution_control import reclaim_timed_out
 
-        result = reclaim_timed_out(
-            store, tenant_id=ctx.tenant.id, repo_root=root
-        )
+        result = reclaim_timed_out(store, tenant_id=ctx.tenant.id, repo_root=root)
         record_audit(
             store,
             tenant_id=ctx.tenant.id,
@@ -2730,9 +2607,7 @@ def _handle_platform_request_body(
         if sandbox is None:
             return PlatformResponse(404, _json_bytes({"error": "not_found"}))
         if method == "GET":
-            return PlatformResponse(
-                200, _json_bytes({"sandbox": _sandbox_instance_dict(sandbox)})
-            )
+            return PlatformResponse(200, _json_bytes({"sandbox": _sandbox_instance_dict(sandbox)}))
 
     if method == "GET" and route == "/api/integrations":
         denied = require_user(ctx)
@@ -2746,11 +2621,8 @@ def _handle_platform_request_body(
         )
         return PlatformResponse(
             200,
-            _json_bytes(
-                {"integrations": [_integration_run_dict(r) for r in runs]}
-            ),
+            _json_bytes({"integrations": [_integration_run_dict(r) for r in runs]}),
         )
-
 
     if method == "GET" and route == "/api/skills":
         denied = require_user(ctx)
@@ -2761,9 +2633,7 @@ def _handle_platform_request_body(
 
         ensure_builtin_skills(store, tenant_id=ctx.tenant.id)
         skills = store.list_skills(ctx.tenant.id)
-        return PlatformResponse(
-            200, _json_bytes({"skills": [_skill_dict(s) for s in skills]})
-        )
+        return PlatformResponse(200, _json_bytes({"skills": [_skill_dict(s) for s in skills]}))
 
     if method == "POST" and route == "/api/skills":
         denied = require_user(ctx)
@@ -2838,9 +2708,7 @@ def _handle_platform_request_body(
 
                 content = payload.get("content")
                 if not isinstance(content, str) or not content.strip():
-                    latest = store.latest_skill_version(
-                        tenant_id=ctx.tenant.id, skill_id=skill_id
-                    )
+                    latest = store.latest_skill_version(tenant_id=ctx.tenant.id, skill_id=skill_id)
                     if latest is None:
                         return PlatformResponse(400, _json_bytes({"error": "content_required"}))
                     content = latest.content
@@ -2906,9 +2774,7 @@ def _handle_platform_request_body(
                     skill_id=skill_id,
                     template_id=template_id if isinstance(template_id, str) else None,
                 )
-                return PlatformResponse(
-                    200, _json_bytes({"ok": ok})
-                )
+                return PlatformResponse(200, _json_bytes({"ok": ok}))
         except ValueError as exc:
             code = str(exc) or "skill_action_failed"
             status_code = 404 if code.endswith("not_found") else 400
@@ -2921,14 +2787,10 @@ def _handle_platform_request_body(
         if denied:
             return denied
         assert ctx.tenant is not None
-        skill = store.get_skill(
-            tenant_id=ctx.tenant.id, skill_id=skill_match.group(1)
-        )
+        skill = store.get_skill(tenant_id=ctx.tenant.id, skill_id=skill_match.group(1))
         if skill is None:
             return PlatformResponse(404, _json_bytes({"error": "not_found"}))
-        versions = store.list_skill_versions(
-            tenant_id=ctx.tenant.id, skill_id=skill.id
-        )
+        versions = store.list_skill_versions(tenant_id=ctx.tenant.id, skill_id=skill.id)
         grants = store.list_skill_grants(tenant_id=ctx.tenant.id, skill_id=skill.id)
         return PlatformResponse(
             200,
@@ -2962,7 +2824,6 @@ def _handle_platform_request_body(
             _json_bytes({"skills": [_loaded_skill_dict(item) for item in loaded]}),
         )
 
-
     if method == "POST" and route == "/api/workflows/from-orchestration":
         denied = require_user(ctx)
         if denied:
@@ -2975,9 +2836,7 @@ def _handle_platform_request_body(
             return PlatformResponse(400, _json_bytes({"error": "invalid_json"}))
         orch_id = str(payload.get("orchestration_run_id") or "").strip()
         if not orch_id:
-            return PlatformResponse(
-                400, _json_bytes({"error": "orchestration_run_id_required"})
-            )
+            return PlatformResponse(400, _json_bytes({"error": "orchestration_run_id_required"}))
         from issue_fix_bot.platform.workflow_manager import (
             create_workflow_from_orchestration,
         )
@@ -3025,9 +2884,7 @@ def _handle_platform_request_body(
             return denied
         assert ctx.tenant is not None
         orch_filter = (query.get("orchestration_run_id") or [""])[0].strip() or None
-        wf_runs = store.list_workflow_runs(
-            ctx.tenant.id, orchestration_run_id=orch_filter
-        )
+        wf_runs = store.list_workflow_runs(ctx.tenant.id, orchestration_run_id=orch_filter)
         return PlatformResponse(
             200,
             _json_bytes({"workflows": [_workflow_run_dict(r) for r in wf_runs]}),
@@ -3054,9 +2911,7 @@ def _handle_platform_request_body(
                     try:
                         payload = json.loads(body.decode("utf-8") or "{}")
                     except json.JSONDecodeError:
-                        return PlatformResponse(
-                            400, _json_bytes({"error": "invalid_json"})
-                        )
+                        return PlatformResponse(400, _json_bytes({"error": "invalid_json"}))
                     fail = bool(payload.get("fail"))
                     if isinstance(payload.get("error"), str):
                         reason = payload.get("error")
@@ -3104,14 +2959,10 @@ def _handle_platform_request_body(
         if denied:
             return denied
         assert ctx.tenant is not None
-        wf_run = store.get_workflow_run(
-            tenant_id=ctx.tenant.id, run_id=wf_match.group(1)
-        )
+        wf_run = store.get_workflow_run(tenant_id=ctx.tenant.id, run_id=wf_match.group(1))
         if wf_run is None:
             return PlatformResponse(404, _json_bytes({"error": "not_found"}))
-        wf_steps = store.list_workflow_steps(
-            tenant_id=ctx.tenant.id, run_id=wf_run.id
-        )
+        wf_steps = store.list_workflow_steps(tenant_id=ctx.tenant.id, run_id=wf_run.id)
         wf_version = store.get_workflow_version(
             tenant_id=ctx.tenant.id, version_id=wf_run.version_id
         )
@@ -3138,9 +2989,7 @@ def _handle_platform_request_body(
             return PlatformResponse(400, _json_bytes({"error": "invalid_json"}))
         orch_id = str(payload.get("orchestration_run_id") or "").strip()
         if not orch_id:
-            return PlatformResponse(
-                400, _json_bytes({"error": "orchestration_run_id_required"})
-            )
+            return PlatformResponse(400, _json_bytes({"error": "orchestration_run_id_required"}))
         from issue_fix_bot.platform.integration_manager import (
             create_integration_from_orchestration,
         )
@@ -3213,9 +3062,7 @@ def _handle_platform_request_body(
                     {
                         "ok": True,
                         "integration": _integration_run_dict(collected.run),
-                        "patches": [
-                            _integration_patch_dict(p) for p in collected.patches
-                        ],
+                        "patches": [_integration_patch_dict(p) for p in collected.patches],
                         "created": collected.created,
                         "skipped": collected.skipped,
                     }
@@ -3232,9 +3079,7 @@ def _handle_platform_request_body(
                 try:
                     payload = json.loads(body.decode("utf-8") or "{}")
                 except json.JSONDecodeError:
-                    return PlatformResponse(
-                        400, _json_bytes({"error": "invalid_json"})
-                    )
+                    return PlatformResponse(400, _json_bytes({"error": "invalid_json"}))
                 if isinstance(payload, dict):
                     preview = bool(payload.get("preview"))
             try:
@@ -3269,9 +3114,7 @@ def _handle_platform_request_body(
                     status_code = 400
                 else:
                     status_code = 400
-                return PlatformResponse(
-                    status_code, _json_bytes({"error": code, "applied": False})
-                )
+                return PlatformResponse(status_code, _json_bytes({"error": code, "applied": False}))
             record_audit(
                 store,
                 tenant_id=ctx.tenant.id,
@@ -3292,9 +3135,7 @@ def _handle_platform_request_body(
                     {
                         "ok": True,
                         "integration": _integration_run_dict(applied.run),
-                        "patches": [
-                            _integration_patch_dict(p) for p in applied.patches
-                        ],
+                        "patches": [_integration_patch_dict(p) for p in applied.patches],
                         "workspace": applied.workspace,
                         "applied": applied.applied,
                         "rejected": applied.rejected,
@@ -3312,9 +3153,7 @@ def _handle_platform_request_body(
                 try:
                     payload = json.loads(body.decode("utf-8") or "{}")
                 except json.JSONDecodeError:
-                    return PlatformResponse(
-                        400, _json_bytes({"error": "invalid_json"})
-                    )
+                    return PlatformResponse(400, _json_bytes({"error": "invalid_json"}))
                 dry_run = bool(payload.get("dry_run"))
                 raw_cmd = payload.get("command")
                 if isinstance(raw_cmd, str):
@@ -3462,21 +3301,15 @@ def _handle_platform_request_body(
             patches = store.list_integration_patches(
                 tenant_id=ctx.tenant.id, integration_run_id=run_id
             )
-            deliveries = store.list_delivery_records(
-                ctx.tenant.id, integration_run_id=run_id
-            )
-            qualities = store.list_quality_runs(
-                ctx.tenant.id, integration_run_id=run_id
-            )
+            deliveries = store.list_delivery_records(ctx.tenant.id, integration_run_id=run_id)
+            qualities = store.list_quality_runs(ctx.tenant.id, integration_run_id=run_id)
             return PlatformResponse(
                 200,
                 _json_bytes(
                     {
                         "integration": _integration_run_dict(run),
                         "patches": [_integration_patch_dict(p) for p in patches],
-                        "deliveries": [
-                            _delivery_record_dict(d) for d in deliveries
-                        ],
+                        "deliveries": [_delivery_record_dict(d) for d in deliveries],
                         "qualities": [_quality_run_dict(q) for q in qualities],
                     }
                 ),
@@ -3488,14 +3321,10 @@ def _handle_platform_request_body(
             return denied
         assert ctx.tenant is not None
         integ_id = (query.get("integration_run_id") or [""])[0].strip() or None
-        deliveries = store.list_delivery_records(
-            ctx.tenant.id, integration_run_id=integ_id
-        )
+        deliveries = store.list_delivery_records(ctx.tenant.id, integration_run_id=integ_id)
         return PlatformResponse(
             200,
-            _json_bytes(
-                {"deliveries": [_delivery_record_dict(d) for d in deliveries]}
-            ),
+            _json_bytes({"deliveries": [_delivery_record_dict(d) for d in deliveries]}),
         )
 
     publish_match = _DELIVERY_PUBLISH_RE.match(route)
@@ -3512,7 +3341,6 @@ def _handle_platform_request_body(
                 return PlatformResponse(400, _json_bytes({"error": "invalid_json"}))
             dry_run = bool(payload.get("dry_run"))
         from issue_fix_bot.platform.delivery_publisher import publish_delivery
-
         from issue_fix_bot.platform.execution_policy import policy_error_http_status
 
         try:
@@ -3591,9 +3419,7 @@ def _handle_platform_request_body(
         if delivery is None:
             return PlatformResponse(404, _json_bytes({"error": "not_found"}))
         if method == "GET":
-            return PlatformResponse(
-                200, _json_bytes({"delivery": _delivery_record_dict(delivery)})
-            )
+            return PlatformResponse(200, _json_bytes({"delivery": _delivery_record_dict(delivery)}))
 
     if method == "GET" and route == "/api/repositories":
         denied = require_user(ctx)
@@ -3602,13 +3428,7 @@ def _handle_platform_request_body(
         assert ctx.tenant is not None
         return PlatformResponse(
             200,
-            _json_bytes(
-                {
-                    "repositories": _repositories_with_stats(
-                        store, tenant_id=ctx.tenant.id
-                    )
-                }
-            ),
+            _json_bytes({"repositories": _repositories_with_stats(store, tenant_id=ctx.tenant.id)}),
         )
 
     if method == "POST" and route == "/api/repositories/bind":
@@ -3625,9 +3445,7 @@ def _handle_platform_request_body(
         if not full_name or "/" not in full_name or not isinstance(installation_id, int):
             return PlatformResponse(400, _json_bytes({"error": "invalid_payload"}))
         # tenant must own installation
-        owned = {
-            item.installation_id for item in store.list_installations(ctx.tenant.id)
-        }
+        owned = {item.installation_id for item in store.list_installations(ctx.tenant.id)}
         if installation_id not in owned:
             return PlatformResponse(403, _json_bytes({"error": "installation_forbidden"}))
         project_id = payload.get("project_id")
@@ -3756,9 +3574,7 @@ def _handle_platform_request_body(
             return denied
         assert ctx.tenant is not None
         corr = trace_match.group(1)
-        rows = store.list_audit_logs(
-            tenant_id=ctx.tenant.id, correlation_id=corr, limit=200
-        )
+        rows = store.list_audit_logs(tenant_id=ctx.tenant.id, correlation_id=corr, limit=200)
         return PlatformResponse(
             200,
             _json_bytes(
@@ -3802,9 +3618,7 @@ def _handle_platform_request_body(
                     "generated_at": overview.get("generated_at"),
                     "overview": overview,
                     "tasks": _tasks_with_recovery(store, tasks, repo_root=root),
-                    "repositories": _repositories_with_stats(
-                        store, tenant_id=ctx.tenant.id
-                    ),
+                    "repositories": _repositories_with_stats(store, tenant_id=ctx.tenant.id),
                     "model_settings": _model_settings_payload(
                         store, tenant_id=ctx.tenant.id, settings=settings
                     ),
@@ -3817,9 +3631,7 @@ def _handle_platform_request_body(
         if denied:
             return denied
         assert ctx.tenant is not None
-        payload = build_overview(
-            store, tenant_id=ctx.tenant.id, repo_root=root
-        )
+        payload = build_overview(store, tenant_id=ctx.tenant.id, repo_root=root)
         return PlatformResponse(200, _json_bytes(payload))
 
     if method == "GET" and route == "/api/costs":
@@ -3845,9 +3657,7 @@ def _handle_platform_request_body(
         except ValueError:
             limit = 50
         rows = store.list_usage_records(tenant_id=ctx.tenant.id, limit=limit)
-        return PlatformResponse(
-            200, _json_bytes({"usage": [usage_to_dict(r) for r in rows]})
-        )
+        return PlatformResponse(200, _json_bytes({"usage": [usage_to_dict(r) for r in rows]}))
 
     # --- settings / model ---
     if method == "GET" and route == "/api/settings/model":
@@ -3902,9 +3712,7 @@ def _handle_platform_request_body(
             _json_bytes(
                 {
                     "ok": True,
-                    "settings": provider_public_dict(
-                        row, config_secret=settings.config_secret
-                    ),
+                    "settings": provider_public_dict(row, config_secret=settings.config_secret),
                 }
             ),
         )
@@ -3922,9 +3730,7 @@ def _handle_platform_request_body(
             limit = int(limit_raw)
         except ValueError:
             limit = 100
-        tasks = store.list_tasks(
-            tenant_id=ctx.tenant.id, status=status, q=q, limit=limit
-        )
+        tasks = store.list_tasks(tenant_id=ctx.tenant.id, status=status, q=q, limit=limit)
         return PlatformResponse(
             200,
             _json_bytes({"tasks": _tasks_with_recovery(store, tasks, repo_root=root)}),
@@ -4194,7 +4000,9 @@ def _handle_platform_request_body(
                 },
             )
         if not result.ok:
-            code = 404 if result.error in {"not_found", "run_not_found", "artifact_not_found"} else 409
+            code = (
+                404 if result.error in {"not_found", "run_not_found", "artifact_not_found"} else 409
+            )
             if result.error and result.error.startswith("token_failed"):
                 code = 502
             if result.error and result.error.startswith("download_failed"):
@@ -4294,9 +4102,7 @@ def _handle_platform_request_body(
         )
         stamped = stamp_platform_task_id(new_job)
         queue.save(stamped)
-        new_task = upsert_task_from_queue_job(
-            store, stamped, tenant_id=ctx.tenant.id
-        )
+        new_task = upsert_task_from_queue_job(store, stamped, tenant_id=ctx.tenant.id)
         store.create_task_attempt(
             task_id=stamped.id,
             attempt_no=1,

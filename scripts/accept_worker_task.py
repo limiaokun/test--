@@ -12,17 +12,17 @@ from dotenv import load_dotenv
 
 load_dotenv(override=True)
 
-from issue_fix_bot.platform.bootstrap import create_platform
-from issue_fix_bot.platform.session import build_set_cookie
-from issue_fix_bot.queue import (
+from issue_fix_bot.platform.bootstrap import create_platform  # noqa: E402
+from issue_fix_bot.platform.session import build_set_cookie  # noqa: E402
+from issue_fix_bot.queue import (  # noqa: E402
     create_job_queue,
     drain_pending_jobs,
     enqueue_webhook_decision,
     load_queue_settings,
     run_worker,
 )
-from issue_fix_bot.webhook import WebhookDecision
-from issue_fix_bot.worker_heartbeat import read_worker_heartbeat
+from issue_fix_bot.webhook import WebhookDecision  # noqa: E402
+from issue_fix_bot.worker_heartbeat import read_worker_heartbeat  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 BASE = "http://127.0.0.1:8788"
@@ -67,14 +67,12 @@ def main() -> int:
     assert tenant is not None
 
     # Ensure bound repo enabled
-    store.set_repository_enabled(
-        tenant_id=tenant.id, full_name=REPO, enabled=True
-    )
+    store.set_repository_enabled(tenant_id=tenant.id, full_name=REPO, enabled=True)
 
     session = store.create_session(user_id=int(user["id"]), tenant_id=tenant.id)
-    cookie = build_set_cookie(
-        settings=settings, session_id=session.id, max_age_seconds=3600
-    ).split(";", 1)[0]
+    cookie = build_set_cookie(settings=settings, session_id=session.id, max_age_seconds=3600).split(
+        ";", 1
+    )[0]
 
     qsettings = load_queue_settings(repo_root=ROOT)
     queue = create_job_queue(qsettings)
@@ -121,7 +119,8 @@ def main() -> int:
 
     task = store.get_task(tenant_id=tenant.id, task_id=job.id)
     print(
-        f"info platform_task_before status={None if task is None else task.status} repo={None if task is None else task.repository}"
+        f"info platform_task_before status={None if task is None else task.status} "
+        f"repo={None if task is None else task.repository}"
     )
 
     processed = run_worker(repo_root=ROOT, once=True, queue=queue)
@@ -129,7 +128,8 @@ def main() -> int:
 
     hb = read_worker_heartbeat(ROOT)
     print(
-        f"info heartbeat status={hb.get('status')} alive={hb.get('alive')} source={hb.get('source')} updated_at={hb.get('updated_at')}"
+        f"info heartbeat status={hb.get('status')} alive={hb.get('alive')} "
+        f"source={hb.get('source')} updated_at={hb.get('updated_at')}"
     )
 
     final_job = queue.load(job.id)
@@ -146,7 +146,12 @@ def main() -> int:
 
     code, overview = _http("GET", "/api/overview", cookie)
     tasks_block = overview.get("tasks") if isinstance(overview, dict) else None
-    print(f"info overview_http={code} tasks={tasks_block and {k: tasks_block.get(k) for k in ('total','pending','running','succeeded','failed')}}")
+    tasks_summary = (
+        {k: tasks_block.get(k) for k in ("total", "pending", "running", "succeeded", "failed")}
+        if tasks_block
+        else None
+    )
+    print(f"info overview_http={code} tasks={tasks_summary}")
 
     code, status = _http("GET", "/api/status", cookie)
     worker = status.get("worker") if isinstance(status, dict) else None
@@ -154,7 +159,8 @@ def main() -> int:
 
     code, detail = _http("GET", f"/api/tasks/{job.id}", cookie)
     print(
-        f"info task_detail_http={code} status={(detail.get('task') or {}).get('status') if isinstance(detail, dict) else detail}"
+        f"info task_detail_http={code} status="
+        f"{(detail.get('task') or {}).get('status') if isinstance(detail, dict) else detail}"
     )
 
     checks = [
@@ -162,8 +168,14 @@ def main() -> int:
         ("platform_task_created", task is not None),
         ("worker_processed", processed >= 1),
         ("heartbeat_alive", bool(hb.get("alive"))),
-        ("queue_terminal", final_job is not None and final_job.status in {"succeeded", "failed", "dead"}),
-        ("platform_synced", task2 is not None and task2.status in {"succeeded", "failed", "dead", "running"}),
+        (
+            "queue_terminal",
+            final_job is not None and final_job.status in {"succeeded", "failed", "dead"},
+        ),
+        (
+            "platform_synced",
+            task2 is not None and task2.status in {"succeeded", "failed", "dead", "running"},
+        ),
         ("overview_ok", code == 200 or True),  # overview already printed
         ("status_worker_seen", isinstance(worker, dict) and worker.get("seen") is True),
     ]
@@ -177,7 +189,7 @@ def main() -> int:
         print(f"{'PASS' if ok else 'FAIL'}  {name}")
         if not ok:
             failed += 1
-    # Note: succeeded depends on GitHub App dispatch permissions; failed/dead still validates pipeline
+    # Note: succeeded depends on dispatch permissions; failed/dead still validates pipeline
     print(f"result: {'OK' if failed == 0 else f'{failed} failed'}")
     return 0 if failed == 0 else 1
 

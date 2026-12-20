@@ -19,8 +19,7 @@ from issue_fix_bot.platform.store import PlatformStore
 def _boot(tmp: Path):
     (tmp / ".github").mkdir(exist_ok=True)
     (tmp / ".github" / "issue-fix-bot.fleet.yml").write_text(
-        "require_allowlist: false\nqueue_enabled: true\n"
-        "queue_directory: .issue-fix-bot/queue\n",
+        "require_allowlist: false\nqueue_enabled: true\nqueue_directory: .issue-fix-bot/queue\n",
         encoding="utf-8",
     )
     env = {
@@ -43,9 +42,7 @@ def _auth(settings, store, *, login: str, uid: int):
     tenant = store.primary_tenant_for_user(user.id)
     assert tenant is not None
     session = store.create_session(user_id=user.id, tenant_id=tenant.id)
-    cookie = build_set_cookie(
-        settings=settings, session_id=session.id, max_age_seconds=3600
-    )
+    cookie = build_set_cookie(settings=settings, session_id=session.id, max_age_seconds=3600)
     return {"Cookie": cookie.split(";", 1)[0]}, user, tenant
 
 
@@ -107,24 +104,18 @@ def _high_risk_orch(tmp: Path):
             status="READY",
             expected_status=asg.status,
         )
-        asg = store.get_orchestration_assignment(
-            tenant_id=tenant.id, assignment_id=asg.id
-        )
+        asg = store.get_orchestration_assignment(tenant_id=tenant.id, assignment_id=asg.id)
         assert asg is not None
     return settings, store, env, headers, user, tenant, plan, decision, orch, asg
 
 
 def test_pol03_revoked_decision_blocks_dispatch(tmp_path: Path) -> None:
-    settings, store, env, headers, user, tenant, plan, decision, orch, asg = (
-        _high_risk_orch(tmp_path)
+    settings, store, env, headers, user, tenant, plan, decision, orch, asg = _high_risk_orch(
+        tmp_path
     )
     with store.db.connect() as conn:
-        conn.execute(
-            "UPDATE decisions SET status='CANCELLED' WHERE id=?", (decision.id,)
-        )
-        conn.execute(
-            "UPDATE development_plans SET status='CANCELLED' WHERE id=?", (plan.id,)
-        )
+        conn.execute("UPDATE decisions SET status='CANCELLED' WHERE id=?", (decision.id,))
+        conn.execute("UPDATE development_plans SET status='CANCELLED' WHERE id=?", (plan.id,))
         conn.commit()
     result = dispatch_assignment(
         store,
@@ -152,16 +143,12 @@ def test_pol03_revoked_decision_blocks_dispatch(tmp_path: Path) -> None:
 def test_pol04_expired_decision_blocks_dispatch(tmp_path: Path) -> None:
     from datetime import UTC, datetime, timedelta
 
-    settings, store, env, headers, user, tenant, plan, decision, orch, asg = (
-        _high_risk_orch(tmp_path)
+    settings, store, env, headers, user, tenant, plan, decision, orch, asg = _high_risk_orch(
+        tmp_path
     )
-    expired = (datetime.now(UTC) - timedelta(hours=3)).isoformat().replace(
-        "+00:00", "Z"
-    )
+    expired = (datetime.now(UTC) - timedelta(hours=3)).isoformat().replace("+00:00", "Z")
     with store.db.connect() as conn:
-        conn.execute(
-            "UPDATE decisions SET expires_at=? WHERE id=?", (expired, decision.id)
-        )
+        conn.execute("UPDATE decisions SET expires_at=? WHERE id=?", (expired, decision.id))
         conn.commit()
     result = dispatch_assignment(
         store,
@@ -213,8 +200,8 @@ def test_pol01_no_plan_instance_execute_still_gated(tmp_path: Path) -> None:
 
 
 def test_iso_foreign_user_cannot_cancel(tmp_path: Path) -> None:
-    settings, store, env, headers, user, tenant, plan, decision, orch, asg = (
-        _high_risk_orch(tmp_path)
+    settings, store, env, headers, user, tenant, plan, decision, orch, asg = _high_risk_orch(
+        tmp_path
     )
     headers_b, user_b, tenant_b = _auth(settings, store, login="evil", uid=823)
     assert tenant_b.id != tenant.id
@@ -234,8 +221,8 @@ def test_iso_foreign_user_cannot_cancel(tmp_path: Path) -> None:
 
 
 def test_iso_service_cancel_wrong_tenant_noop(tmp_path: Path) -> None:
-    settings, store, env, headers, user, tenant, plan, decision, orch, asg = (
-        _high_risk_orch(tmp_path)
+    settings, store, env, headers, user, tenant, plan, decision, orch, asg = _high_risk_orch(
+        tmp_path
     )
     _, user_b, tenant_b = _auth(settings, store, login="evil2", uid=824)
     updated = cancel_assignment(

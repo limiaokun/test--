@@ -19,9 +19,7 @@ def _write_fleet(tmp_path: Path) -> None:
     github = tmp_path / ".github"
     github.mkdir(exist_ok=True)
     (github / "issue-fix-bot.fleet.yml").write_text(
-        "require_allowlist: false\n"
-        "queue_enabled: true\n"
-        "queue_directory: .issue-fix-bot/queue\n",
+        "require_allowlist: false\nqueue_enabled: true\nqueue_directory: .issue-fix-bot/queue\n",
         encoding="utf-8",
     )
 
@@ -48,9 +46,7 @@ def _auth(settings, store):
     tenant = store.primary_tenant_for_user(user.id)
     assert tenant is not None
     session = store.create_session(user_id=user.id, tenant_id=tenant.id)
-    cookie = build_set_cookie(
-        settings=settings, session_id=session.id, max_age_seconds=3600
-    )
+    cookie = build_set_cookie(settings=settings, session_id=session.id, max_age_seconds=3600)
     return {"Cookie": cookie.split(";", 1)[0]}, user, tenant
 
 
@@ -174,9 +170,7 @@ def test_workflow_from_orchestration_and_advance(tmp_path: Path) -> None:
             env=env,
             repo_root=tmp_path,
         )
-        assert advanced is not None and advanced.status == 200, getattr(
-            advanced, "body", None
-        )
+        assert advanced is not None and advanced.status == 200, getattr(advanced, "body", None)
         status = json.loads(advanced.body)["workflow"]["status"]
 
     assert status == "SUCCEEDED"

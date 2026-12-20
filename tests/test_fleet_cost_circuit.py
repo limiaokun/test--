@@ -22,9 +22,7 @@ def _write_fleet(tmp_path: Path) -> None:
     )
 
 
-def test_collect_fleet_opens_cost_circuit_after_failures(
-    tmp_path: Path, monkeypatch
-) -> None:
+def test_collect_fleet_opens_cost_circuit_after_failures(tmp_path: Path, monkeypatch) -> None:
     _write_fleet(tmp_path)
     monkeypatch.setattr(
         "issue_fix_bot.dispatch.load_app_credentials_from_env",

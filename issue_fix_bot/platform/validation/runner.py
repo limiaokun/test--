@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import contextlib
 import traceback
-from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeout
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FuturesTimeout
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from issue_fix_bot.platform.store import PlatformStore
 from issue_fix_bot.platform.validation.models import (
@@ -31,12 +33,7 @@ def _now() -> str:
 
 
 def evidence_root(repo_root: Path, run_id: str) -> Path:
-    return (
-        Path(repo_root).resolve()
-        / ".issue-fix-bot"
-        / "validation-evidence"
-        / run_id
-    )
+    return Path(repo_root).resolve() / ".issue-fix-bot" / "validation-evidence" / run_id
 
 
 def is_validation_job(payload: dict[str, Any] | None) -> bool:
@@ -100,9 +97,7 @@ def execute_validation_run(
         started_at=run.started_at or _now(),
         keep_started=True,
     )
-    type_zh = {"CASE": "单用例", "SUITE": "套件", "E2E": "端到端"}.get(
-        run.run_type, run.run_type
-    )
+    type_zh = {"CASE": "单用例", "SUITE": "套件", "E2E": "端到端"}.get(run.run_type, run.run_type)
     vstore.append_log(
         tenant_id=tenant_id,
         run_id=run_id,
@@ -468,9 +463,7 @@ def _execute_one_case(
             case_run_id=case_run_id,
             evidence_type=str(item.get("evidence_type") or "LOG"),
             storage_path=item.get("storage_path"),
-            metadata=item.get("metadata")
-            if isinstance(item.get("metadata"), dict)
-            else {},
+            metadata=item.get("metadata") if isinstance(item.get("metadata"), dict) else {},
         )
 
     finished = _now()
@@ -549,7 +542,7 @@ def _run_with_timeout(
         try:
             return future.result(timeout=0.05)
         except FuturesTimeout:
-            raise FuturesTimeout()
+            raise FuturesTimeout() from None
     finally:
         pool.shutdown(wait=False, cancel_futures=True)
 

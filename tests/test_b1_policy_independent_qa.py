@@ -7,7 +7,6 @@ concurrent deny, gate→enqueue TOCTOU characterization.
 from __future__ import annotations
 
 import json
-import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
@@ -28,9 +27,7 @@ def _write_fleet(tmp_path: Path) -> None:
     github = tmp_path / ".github"
     github.mkdir(exist_ok=True)
     (github / "issue-fix-bot.fleet.yml").write_text(
-        "require_allowlist: false\n"
-        "queue_enabled: true\n"
-        "queue_directory: .issue-fix-bot/queue\n",
+        "require_allowlist: false\nqueue_enabled: true\nqueue_directory: .issue-fix-bot/queue\n",
         encoding="utf-8",
     )
 
@@ -57,9 +54,7 @@ def _auth(settings, store):
     tenant = store.primary_tenant_for_user(user.id)
     assert tenant is not None
     session = store.create_session(user_id=user.id, tenant_id=tenant.id)
-    cookie = build_set_cookie(
-        settings=settings, session_id=session.id, max_age_seconds=3600
-    )
+    cookie = build_set_cookie(settings=settings, session_id=session.id, max_age_seconds=3600)
     return {"Cookie": cookie.split(";", 1)[0]}, user, tenant
 
 
@@ -222,12 +217,8 @@ def test_qa_task_retry_after_revoke_bypasses_gate(tmp_path: Path) -> None:
 
     # Revoke approval + cancel plan
     with store.db.connect() as conn:
-        conn.execute(
-            "UPDATE decisions SET status='CANCELLED' WHERE id=?", (decision.id,)
-        )
-        conn.execute(
-            "UPDATE development_plans SET status='CANCELLED' WHERE id=?", (plan.id,)
-        )
+        conn.execute("UPDATE decisions SET status='CANCELLED' WHERE id=?", (decision.id,))
+        conn.execute("UPDATE development_plans SET status='CANCELLED' WHERE id=?", (plan.id,))
         conn.commit()
 
     # Direct execute must fail
@@ -244,9 +235,7 @@ def test_qa_task_retry_after_revoke_bypasses_gate(tmp_path: Path) -> None:
     assert denied is not None and denied.status in {403, 409}
 
     # Mark task failed so retry is allowed
-    store.update_task_status(
-        task_id=task_id, status="failed", last_error="forced", reason="qa"
-    )
+    store.update_task_status(task_id=task_id, status="failed", last_error="forced", reason="qa")
     before = _queue_count(tmp_path)
     retry = handle_platform_request(
         method="POST",
@@ -263,8 +252,7 @@ def test_qa_task_retry_after_revoke_bypasses_gate(tmp_path: Path) -> None:
     # Strict B1 expectation: retry must not create a new unauthorized job.
     # If product currently allows retry without Gate, this test FAILS intentionally.
     assert retry.status in {403, 409, 400}, (
-        f"retry after revoke returned {retry.status} body={retry.body!r}; "
-        f"queue {before}->{after}"
+        f"retry after revoke returned {retry.status} body={retry.body!r}; queue {before}->{after}"
     )
     assert after == before
 
@@ -358,12 +346,8 @@ def test_qa_toctou_revoke_between_gate_and_enqueue(tmp_path: Path) -> None:
 
     # Revoke before enqueue
     with store.db.connect() as conn:
-        conn.execute(
-            "UPDATE decisions SET status='CANCELLED' WHERE id=?", (decision.id,)
-        )
-        conn.execute(
-            "UPDATE development_plans SET status='CANCELLED' WHERE id=?", (plan.id,)
-        )
+        conn.execute("UPDATE decisions SET status='CANCELLED' WHERE id=?", (decision.id,))
+        conn.execute("UPDATE development_plans SET status='CANCELLED' WHERE id=?", (plan.id,))
         conn.commit()
 
     before = _queue_count(tmp_path)

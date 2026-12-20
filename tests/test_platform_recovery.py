@@ -145,8 +145,8 @@ def test_recover_release_and_requeue_via_api(tmp_path: Path) -> None:
     # Fresh stale running task for requeue path via HTTP.
     job2, task2 = _running_task(tmp_path, store, tenant.id, queue)
     # Force lease expired by rewriting lease timestamp.
-    job2.lease_expires_at = (datetime.now(UTC) - timedelta(seconds=10)).isoformat().replace(
-        "+00:00", "Z"
+    job2.lease_expires_at = (
+        (datetime.now(UTC) - timedelta(seconds=10)).isoformat().replace("+00:00", "Z")
     )
     queue.save(job2)
     upsert_task_from_queue_job(store, job2, tenant_id=tenant.id)
@@ -174,8 +174,8 @@ def test_recover_stale_bulk_endpoint(tmp_path: Path) -> None:
     _bind(store, tenant_id=tenant.id, full_name="alice/demo")
     queue = _queue(tmp_path)
     job, _task = _running_task(tmp_path, store, tenant.id, queue)
-    job.lease_expires_at = (datetime.now(UTC) - timedelta(seconds=5)).isoformat().replace(
-        "+00:00", "Z"
+    job.lease_expires_at = (
+        (datetime.now(UTC) - timedelta(seconds=5)).isoformat().replace("+00:00", "Z")
     )
     queue.save(job)
     upsert_task_from_queue_job(store, job, tenant_id=tenant.id)
@@ -201,8 +201,8 @@ def test_task_detail_includes_recovery(tmp_path: Path) -> None:
     _bind(store, tenant_id=tenant.id, full_name="alice/demo")
     queue = _queue(tmp_path)
     job, task = _running_task(tmp_path, store, tenant.id, queue)
-    job.lease_expires_at = (datetime.now(UTC) - timedelta(seconds=5)).isoformat().replace(
-        "+00:00", "Z"
+    job.lease_expires_at = (
+        (datetime.now(UTC) - timedelta(seconds=5)).isoformat().replace("+00:00", "Z")
     )
     queue.save(job)
 

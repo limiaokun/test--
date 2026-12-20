@@ -177,7 +177,9 @@ def build_overview(
                 "total_usd": round(by_repo_total.get(name, 0.0), 6),
             }
         )
-    by_repository.sort(key=lambda r: (-float(r["today_usd"]), -float(r["total_usd"]), r["repository"]))
+    by_repository.sort(
+        key=lambda r: (-float(r["today_usd"]), -float(r["total_usd"]), r["repository"])
+    )
 
     def _task_brief(task: TaskRow) -> dict[str, Any]:
         row = task_to_dict(task)

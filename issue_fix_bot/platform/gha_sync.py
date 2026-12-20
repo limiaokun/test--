@@ -5,10 +5,11 @@ from __future__ import annotations
 import json
 import tempfile
 import zipfile
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from issue_fix_bot.github_app import resolve_token_for_repository
 from issue_fix_bot.github_client import ArtifactInfo, GitHubClient, WorkflowRunInfo

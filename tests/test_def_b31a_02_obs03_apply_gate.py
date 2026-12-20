@@ -37,8 +37,7 @@ index 0000000..1111111
 def _boot(tmp: Path):
     (tmp / ".github").mkdir(exist_ok=True)
     (tmp / ".github" / "issue-fix-bot.fleet.yml").write_text(
-        "require_allowlist: false\nqueue_enabled: true\n"
-        "queue_directory: .issue-fix-bot/queue\n",
+        "require_allowlist: false\nqueue_enabled: true\nqueue_directory: .issue-fix-bot/queue\n",
         encoding="utf-8",
     )
     env = {
@@ -61,9 +60,7 @@ def _auth(settings, store):
     tenant = store.primary_tenant_for_user(user.id)
     assert tenant is not None
     session = store.create_session(user_id=user.id, tenant_id=tenant.id)
-    cookie = build_set_cookie(
-        settings=settings, session_id=session.id, max_age_seconds=3600
-    )
+    cookie = build_set_cookie(settings=settings, session_id=session.id, max_age_seconds=3600)
     return {"Cookie": cookie.split(";", 1)[0]}, user, tenant
 
 
@@ -198,9 +195,7 @@ def _deny_audits(store, tenant_id: int, run_id: str):
 
 def _assert_reject_side_effects(store, tmp, tenant, run, user_id=None):
     assert not _feat(tmp, run.id).exists()
-    patches = store.list_integration_patches(
-        tenant_id=tenant.id, integration_run_id=run.id
-    )
+    patches = store.list_integration_patches(tenant_id=tenant.id, integration_run_id=run.id)
     assert all(p.status != "APPLIED" for p in patches)
     denies = _deny_audits(store, tenant.id, run.id)
     assert len(denies) == 1
@@ -214,9 +209,7 @@ def _assert_reject_side_effects(store, tmp, tenant, run, user_id=None):
     # No success apply audit for this reject
     success = [
         a
-        for a in store.list_audit_logs(
-            tenant_id=tenant.id, action="integration.apply", limit=50
-        )
+        for a in store.list_audit_logs(tenant_id=tenant.id, action="integration.apply", limit=50)
         if a.resource_id == run.id
     ]
     assert success == []
@@ -247,9 +240,7 @@ def _add_pending(
 
 
 def test_no_gate_disable_parameter() -> None:
-    assert "enforce_b3_artifact_gate" not in inspect.signature(
-        apply_integration_patches
-    ).parameters
+    assert "enforce_b3_artifact_gate" not in inspect.signature(apply_integration_patches).parameters
     src = inspect.getsource(_apply_integration_patches_locked)
     assert "_enforce_apply_gates" in src
 
@@ -269,12 +260,8 @@ def test_no_gate_disable_parameter() -> None:
         "timed_out",
     ],
 )
-def test_public_apply_rejects_with_single_deny_audit(
-    tmp_path: Path, scenario: str
-) -> None:
-    settings, store, env, headers, user, tenant, plan, run, ex, task_id = (
-        _approved_run(tmp_path)
-    )
+def test_public_apply_rejects_with_single_deny_audit(tmp_path: Path, scenario: str) -> None:
+    settings, store, env, headers, user, tenant, plan, run, ex, task_id = _approved_run(tmp_path)
     _seed_artifact(store, tmp_path, task_id, _MIN_PATCH.encode())
 
     if scenario == "missing_all":
@@ -289,9 +276,7 @@ def test_public_apply_rejects_with_single_deny_audit(
             attempt_generation=1,
         )
     elif scenario == "missing_generation":
-        aid, _ = bind_succeeded_delivery_attempt(
-            store, tenant_id=tenant.id, execution_id=ex.id
-        )
+        aid, _ = bind_succeeded_delivery_attempt(store, tenant_id=tenant.id, execution_id=ex.id)
         _add_pending(
             store,
             tenant=tenant,
@@ -322,9 +307,7 @@ def test_public_apply_rejects_with_single_deny_audit(
             attempt_generation=gen,
         )
     elif scenario == "wrong_generation":
-        aid, gen = bind_succeeded_delivery_attempt(
-            store, tenant_id=tenant.id, execution_id=ex.id
-        )
+        aid, gen = bind_succeeded_delivery_attempt(store, tenant_id=tenant.id, execution_id=ex.id)
         _add_pending(
             store,
             tenant=tenant,
@@ -366,9 +349,7 @@ def test_public_apply_rejects_with_single_deny_audit(
             attempt_generation=1,
             workspace_key=ws,
         )
-        claim_attempt(
-            store.db, attempt_id=att.id, expected_generation=1, worker_id="w"
-        )
+        claim_attempt(store.db, attempt_id=att.id, expected_generation=1, worker_id="w")
         mark_attempt_running(store.db, attempt_id=att.id, expected_generation=1)
         terminal = status_map[scenario]
         if terminal:
@@ -400,9 +381,7 @@ def test_public_apply_rejects_with_single_deny_audit(
 
 
 def test_http_apply_deny_writes_single_audit(tmp_path: Path) -> None:
-    settings, store, env, headers, user, tenant, plan, run, ex, task_id = (
-        _approved_run(tmp_path)
-    )
+    settings, store, env, headers, user, tenant, plan, run, ex, task_id = _approved_run(tmp_path)
     _add_pending(store, tenant=tenant, run=run, ex=ex, task_id=task_id)
     _seed_artifact(store, tmp_path, task_id, _MIN_PATCH.encode())
     resp = handle_platform_request(
@@ -421,9 +400,7 @@ def test_http_apply_deny_writes_single_audit(tmp_path: Path) -> None:
 
 
 def test_locked_path_cannot_bypass_gate(tmp_path: Path) -> None:
-    settings, store, env, headers, user, tenant, plan, run, ex, task_id = (
-        _approved_run(tmp_path)
-    )
+    settings, store, env, headers, user, tenant, plan, run, ex, task_id = _approved_run(tmp_path)
     _add_pending(store, tenant=tenant, run=run, ex=ex, task_id=task_id)
     _seed_artifact(store, tmp_path, task_id, _MIN_PATCH.encode())
     with pytest.raises(ValueError, match="artifact_gate_rejected"):
@@ -439,12 +416,8 @@ def test_locked_path_cannot_bypass_gate(tmp_path: Path) -> None:
 
 
 def test_valid_triple_applies_once_no_deny_audit(tmp_path: Path) -> None:
-    settings, store, env, headers, user, tenant, plan, run, ex, task_id = (
-        _approved_run(tmp_path)
-    )
-    aid, gen = bind_succeeded_delivery_attempt(
-        store, tenant_id=tenant.id, execution_id=ex.id
-    )
+    settings, store, env, headers, user, tenant, plan, run, ex, task_id = _approved_run(tmp_path)
+    aid, gen = bind_succeeded_delivery_attempt(store, tenant_id=tenant.id, execution_id=ex.id)
     _add_pending(
         store,
         tenant=tenant,
@@ -465,7 +438,5 @@ def test_valid_triple_applies_once_no_deny_audit(tmp_path: Path) -> None:
     assert result.applied
     assert _feat(tmp_path, run.id).is_file()
     assert _deny_audits(store, tenant.id, run.id) == []
-    patches = store.list_integration_patches(
-        tenant_id=tenant.id, integration_run_id=run.id
-    )
+    patches = store.list_integration_patches(tenant_id=tenant.id, integration_run_id=run.id)
     assert any(p.status == "APPLIED" for p in patches)

@@ -112,9 +112,7 @@ class BotConfig(BaseModel):
             return ""
         allowed = {"api", "claude-code", "codex", "cursor-agent", "deepseek-harness"}
         if cleaned not in allowed:
-            raise ValueError(
-                "agent_backend must be one of: " + ", ".join(sorted(allowed))
-            )
+            raise ValueError("agent_backend must be one of: " + ", ".join(sorted(allowed)))
         return cleaned
 
     @field_validator("backend_args")
@@ -126,9 +124,7 @@ class BotConfig(BaseModel):
 
     @field_validator("backend_env_allowlist")
     @classmethod
-    def backend_env_allowlist_must_not_contain_empty_values(
-        cls, value: list[str]
-    ) -> list[str]:
+    def backend_env_allowlist_must_not_contain_empty_values(cls, value: list[str]) -> list[str]:
         if any(not str(item).strip() for item in value):
             raise ValueError("backend_env_allowlist cannot contain empty values")
         return [str(item).strip() for item in value]

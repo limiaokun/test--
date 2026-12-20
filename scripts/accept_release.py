@@ -124,9 +124,7 @@ def _check_rel042_provider() -> list[CheckResult]:
             detail="model env keys in example",
         )
     )
-    setup = (ROOT / "issue_fix_bot" / "platform" / "setup_check.py").read_text(
-        encoding="utf-8"
-    )
+    setup = (ROOT / "issue_fix_bot" / "platform" / "setup_check.py").read_text(encoding="utf-8")
     out.append(
         CheckResult(
             id="rel042.setup_model_check",
@@ -254,9 +252,7 @@ def _check_rel044_backup_restore() -> list[CheckResult]:
 
         conn = sqlite3.connect(db_path)
         try:
-            row = conn.execute(
-                "SELECT note FROM accept_marker WHERE id=?", ("rel044",)
-            ).fetchone()
+            row = conn.execute("SELECT note FROM accept_marker WHERE id=?", ("rel044",)).fetchone()
         finally:
             conn.close()
         out.append(
@@ -311,8 +307,7 @@ def _check_rel045_release() -> list[CheckResult]:
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     # Accept either Unreleased notes or an explicit version heading.
     has_changelog = bool(
-        re.search(rf"\[{re.escape(ver)}\]", changelog)
-        or re.search(r"\[Unreleased\]", changelog)
+        re.search(rf"\[{re.escape(ver)}\]", changelog) or re.search(r"\[Unreleased\]", changelog)
     )
     out.append(
         CheckResult(
@@ -356,11 +351,7 @@ def _check_rel045_release() -> list[CheckResult]:
             )
         )
         # Ensure secrets / env not packed.
-        leaked = [
-            n
-            for n in names
-            if n.endswith("/.env") or "/secrets/" in n.replace("\\", "/")
-        ]
+        leaked = [n for n in names if n.endswith("/.env") or "/secrets/" in n.replace("\\", "/")]
         out.append(
             CheckResult(
                 id="rel045.no_secrets",
@@ -391,16 +382,17 @@ def _check_live(base_url: str) -> list[CheckResult]:
     code, body, headers = _http(f"{base}/api/auth/login")
     # Configured → 302 to GitHub; unconfigured → 503 oauth_not_configured.
     ok_login = code in {302, 303, 307, 308} or (
-        code == 503
-        and isinstance(body, dict)
-        and body.get("error") == "oauth_not_configured"
+        code == 503 and isinstance(body, dict) and body.get("error") == "oauth_not_configured"
     )
     loc = headers.get("location", "")
     out.append(
         CheckResult(
             id="live.auth_login",
             ok=ok_login,
-            detail=f"status={code} location={loc[:80] if loc else (body if isinstance(body, dict) else body)}",
+            detail=(
+                f"status={code} "
+                f"location={loc[:80] if loc else (body if isinstance(body, dict) else body)}"
+            ),
         )
     )
 
@@ -440,9 +432,7 @@ def run(base_url: str | None = None) -> list[CheckResult]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(
-        description="REL-041～045 release readiness acceptance"
-    )
+    parser = argparse.ArgumentParser(description="REL-041～045 release readiness acceptance")
     parser.add_argument("--base-url", default=None)
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)

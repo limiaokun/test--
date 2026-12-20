@@ -11,6 +11,27 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from issue_fix_bot.artifact_validate import validate_patch_artifact
+from issue_fix_bot.config import BotConfig
+from issue_fix_bot.fleet import load_effective_bot_config
+from issue_fix_bot.patch import (
+    BUILTIN_FORBIDDEN_PATTERNS,
+    PatchError,
+    PathPolicyError,
+    apply_patch,
+    normalize_repo_path,
+)
+from issue_fix_bot.platform.artifacts import read_artifact_bytes
+from issue_fix_bot.platform.audit import record_audit
+from issue_fix_bot.platform.delivery_policy import assert_patch_apply_allowed
+from issue_fix_bot.platform.execution_policy import ExecutionPolicyDenied
+from issue_fix_bot.platform.store import (
+    DeliveryRecordRow,
+    IntegrationPatchRow,
+    IntegrationRunRow,
+    PlatformStore,
+)
+
 _APPLY_LOCKS: dict[str, threading.Lock] = {}
 _APPLY_LOCKS_GUARD = threading.Lock()
 
@@ -23,26 +44,6 @@ def _apply_lock_for(run_id: str) -> threading.Lock:
             _APPLY_LOCKS[run_id] = lock
         return lock
 
-from issue_fix_bot.config import BotConfig
-from issue_fix_bot.fleet import load_effective_bot_config
-from issue_fix_bot.patch import (
-    BUILTIN_FORBIDDEN_PATTERNS,
-    PatchError,
-    apply_patch,
-    normalize_repo_path,
-    PathPolicyError,
-)
-from issue_fix_bot.artifact_validate import validate_patch_artifact
-from issue_fix_bot.platform.artifacts import read_artifact_bytes
-from issue_fix_bot.platform.audit import record_audit
-from issue_fix_bot.platform.delivery_policy import assert_patch_apply_allowed
-from issue_fix_bot.platform.execution_policy import ExecutionPolicyDenied
-from issue_fix_bot.platform.store import (
-    DeliveryRecordRow,
-    IntegrationPatchRow,
-    IntegrationRunRow,
-    PlatformStore,
-)
 
 APPLIED_FROM_ARTIFACT = "applied_from_artifact"
 SKIPPED_NO_ARTIFACT = "skipped_no_artifact"
@@ -85,9 +86,7 @@ def create_integration_from_orchestration(
     repository: str | None = None,
     created_by: int | None = None,
 ) -> IntegrationRunRow:
-    orch = store.get_orchestration_run(
-        tenant_id=tenant_id, run_id=orchestration_run_id
-    )
+    orch = store.get_orchestration_run(tenant_id=tenant_id, run_id=orchestration_run_id)
     if orch is None:
         raise ValueError("orchestration_not_found")
     repo = repository
@@ -269,14 +268,10 @@ def _mark_overlapping_pending(
     for patch in patches:
         if patch.status != "PENDING":
             continue
-        run = store.get_integration_run(
-            tenant_id=tenant_id, run_id=patch.integration_run_id
-        )
+        run = store.get_integration_run(tenant_id=tenant_id, run_id=patch.integration_run_id)
         if run is None:
             continue
-        paths = _patch_paths_for_row(
-            store, tenant_id=tenant_id, run=run, patch=patch
-        )
+        paths = _patch_paths_for_row(store, tenant_id=tenant_id, run=run, patch=patch)
         overlaps = [p for p in paths if p in claimed]
         if overlaps:
             store.update_integration_patch_status(
@@ -301,13 +296,7 @@ class ApplyResult:
 
 
 def integration_workspace_root(repo_root: Path, run_id: str) -> Path:
-    return (
-        Path(repo_root).resolve()
-        / ".issue-fix-bot"
-        / "integrations"
-        / run_id
-        / "workspace"
-    )
+    return Path(repo_root).resolve() / ".issue-fix-bot" / "integrations" / run_id / "workspace"
 
 
 def _git(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
@@ -322,9 +311,7 @@ def _git(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-def prepare_integration_workspace(
-    repo_root: Path, run_id: str, *, reset: bool = True
-) -> Path:
+def prepare_integration_workspace(repo_root: Path, run_id: str, *, reset: bool = True) -> Path:
     workspace = integration_workspace_root(repo_root, run_id)
     if workspace.exists() and not reset:
         return workspace
@@ -437,9 +424,7 @@ def _enforce_apply_gates(
     from issue_fix_bot.platform.b3.artifact_gate import assert_artifacts_deliverable
     from issue_fix_bot.platform.b3.permit import PermitError
 
-    patches_pre = store.list_integration_patches(
-        tenant_id=tenant_id, integration_run_id=run.id
-    )
+    patches_pre = store.list_integration_patches(tenant_id=tenant_id, integration_run_id=run.id)
     try:
         assert_artifacts_deliverable(store.db, patches_pre)
     except PermitError as exc:
@@ -527,17 +512,13 @@ def _apply_integration_patches_locked(
         actor_user_id=actor_user_id,
     )
 
-    patches = store.list_integration_patches(
-        tenant_id=tenant_id, integration_run_id=run.id
-    )
-    already_applied = [
-        p for p in patches if p.status == "APPLIED" and is_artifact_applied_patch(p)
-    ]
-    workspace = prepare_integration_workspace(
-        repo_root, run.id, reset=not already_applied
-    )
-    if run.status == "SUCCEEDED" and already_applied and not any(
-        p.status == "PENDING" for p in patches
+    patches = store.list_integration_patches(tenant_id=tenant_id, integration_run_id=run.id)
+    already_applied = [p for p in patches if p.status == "APPLIED" and is_artifact_applied_patch(p)]
+    workspace = prepare_integration_workspace(repo_root, run.id, reset=not already_applied)
+    if (
+        run.status == "SUCCEEDED"
+        and already_applied
+        and not any(p.status == "PENDING" for p in patches)
     ):
         return ApplyResult(
             run=run,
@@ -546,24 +527,18 @@ def _apply_integration_patches_locked(
             rejected=[],
             patches=patches,
         )
-    if run.status not in {"RUNNING", "SUCCEEDED"}:
-        run = store.transition_integration_run(
-            tenant_id=tenant_id, run_id=run.id, action="start"
-        )
-    elif run.status == "SUCCEEDED" and any(p.status == "PENDING" for p in patches):
-        run = store.transition_integration_run(
-            tenant_id=tenant_id, run_id=run.id, action="start"
-        )
+    if (
+        run.status not in {"RUNNING", "SUCCEEDED"}
+        or run.status == "SUCCEEDED"
+        and any(p.status == "PENDING" for p in patches)
+    ):
+        run = store.transition_integration_run(tenant_id=tenant_id, run_id=run.id, action="start")
 
-    bot_cfg = load_effective_bot_config(
-        repo_root, repository=run.repository
-    ).config
+    bot_cfg = load_effective_bot_config(repo_root, repository=run.repository).config
     if not isinstance(bot_cfg, BotConfig):
         bot_cfg = BotConfig()
 
-    patches = store.list_integration_patches(
-        tenant_id=tenant_id, integration_run_id=run.id
-    )
+    patches = store.list_integration_patches(tenant_id=tenant_id, integration_run_id=run.id)
     claimed: dict[str, str] = {}
     applied: list[str] = []
     rejected: list[str] = []
@@ -580,9 +555,7 @@ def _apply_integration_patches_locked(
         if patch.status != "PENDING":
             continue
 
-        paths = _patch_paths_for_row(
-            store, tenant_id=tenant_id, run=run, patch=patch
-        )
+        paths = _patch_paths_for_row(store, tenant_id=tenant_id, run=run, patch=patch)
         overlaps = [p for p in paths if p in claimed]
         if overlaps:
             store.update_integration_patch_status(
@@ -632,9 +605,7 @@ def _apply_integration_patches_locked(
                             f"# preview path_plan by {patch.id}\n",
                             encoding="utf-8",
                         )
-                marker = (
-                    workspace / ".issue-fix-bot" / "preview" / f"{patch.id}.json"
-                )
+                marker = workspace / ".issue-fix-bot" / "preview" / f"{patch.id}.json"
                 marker.parent.mkdir(parents=True, exist_ok=True)
                 marker.write_text(
                     json.dumps(
@@ -768,10 +739,7 @@ def _apply_integration_patches_locked(
             )
             rejected.append(patch.id)
 
-    summary = (
-        f"applied={len(applied)} rejected={len(rejected)} "
-        f"workspace={workspace}"
-    )
+    summary = f"applied={len(applied)} rejected={len(rejected)} workspace={workspace}"
     store.transition_integration_run(
         tenant_id=tenant_id,
         run_id=run.id,
@@ -786,9 +754,7 @@ def _apply_integration_patches_locked(
         workspace=str(workspace),
         applied=applied,
         rejected=rejected,
-        patches=store.list_integration_patches(
-            tenant_id=tenant_id, integration_run_id=run.id
-        ),
+        patches=store.list_integration_patches(tenant_id=tenant_id, integration_run_id=run.id),
     )
 
 
@@ -817,28 +783,25 @@ def create_draft_delivery(
     except ExecutionPolicyDenied as exc:
         raise ValueError(exc.verdict.error_code or "policy_denied") from exc
 
-    patches = store.list_integration_patches(
-        tenant_id=tenant_id, integration_run_id=run.id
-    )
+    patches = store.list_integration_patches(tenant_id=tenant_id, integration_run_id=run.id)
     applied = [p for p in patches if is_artifact_applied_patch(p)]
     if not applied:
         raise ValueError("patch_artifact_required")
     # Idempotent: reuse existing DRAFT_READY for same integration.
-    existing = store.list_delivery_records(
-        tenant_id=tenant_id, integration_run_id=run.id, limit=20
-    )
+    existing = store.list_delivery_records(tenant_id=tenant_id, integration_run_id=run.id, limit=20)
     for row in existing:
-        if row.status in {"DRAFT_READY", "PUBLISHING", "PUBLISHED", "DRY_RUN_OK"}:
-            if row.detail.get("applied_from_artifact") is True:
-                return row
+        if (
+            row.status in {"DRAFT_READY", "PUBLISHING", "PUBLISHED", "DRY_RUN_OK"}
+            and row.detail.get("applied_from_artifact") is True
+        ):
+            return row
     branch = f"issue-fix-bot/integration-{run.id[-8:]}"
     detail = {
         "applied_patch_ids": [p.id for p in applied],
         "rejected_patch_ids": [
             p.id
             for p in patches
-            if p.status
-            in {"REJECTED", "INVALID", "SKIPPED_NO_ARTIFACT", "APPLY_FAILED"}
+            if p.status in {"REJECTED", "INVALID", "SKIPPED_NO_ARTIFACT", "APPLY_FAILED"}
         ],
         "publisher": "issue_fix_bot.publisher",
         "ready_for_draft_pr": True,

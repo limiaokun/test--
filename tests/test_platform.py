@@ -65,7 +65,9 @@ def test_session_cookie_roundtrip(tmp_path: Path) -> None:
 
 def test_tenant_isolation_on_bind(tmp_path: Path) -> None:
     settings, store, env = _settings(tmp_path)
-    alice = store.upsert_user_from_github({"id": 1, "login": "alice", "name": None, "avatar_url": None})
+    alice = store.upsert_user_from_github(
+        {"id": 1, "login": "alice", "name": None, "avatar_url": None}
+    )
     bob = store.upsert_user_from_github({"id": 2, "login": "bob", "name": None, "avatar_url": None})
     alice_tenant = store.primary_tenant_for_user(alice.id)
     bob_tenant = store.primary_tenant_for_user(bob.id)

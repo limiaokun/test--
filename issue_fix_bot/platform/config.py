@@ -35,9 +35,7 @@ def load_platform_settings(
     source = os.environ if env is None else env
     db_raw = (source.get("ISSUE_FIX_BOT_PLATFORM_DB") or "").strip()
     db_path = Path(db_raw) if db_raw else default_db_path(repo_root)
-    public = (
-        source.get("ISSUE_FIX_BOT_PUBLIC_BASE_URL") or "http://127.0.0.1:8788"
-    ).rstrip("/")
+    public = (source.get("ISSUE_FIX_BOT_PUBLIC_BASE_URL") or "http://127.0.0.1:8788").rstrip("/")
     client_id = (source.get("ISSUE_FIX_BOT_OAUTH_CLIENT_ID") or "").strip() or None
     client_secret = (source.get("ISSUE_FIX_BOT_OAUTH_CLIENT_SECRET") or "").strip() or None
     redirect = (source.get("ISSUE_FIX_BOT_OAUTH_REDIRECT_URI") or "").strip() or None

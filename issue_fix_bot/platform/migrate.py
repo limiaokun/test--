@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import contextlib
 import shutil
 import sqlite3
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Callable
 
 from issue_fix_bot import __version__
 
@@ -230,10 +231,8 @@ def _unlink_sqlite_sidecars(db_path: Path) -> None:
     for suffix in ("-wal", "-shm", "-journal"):
         side = Path(str(db_path) + suffix)
         if side.exists():
-            try:
+            with contextlib.suppress(OSError):
                 side.unlink()
-            except OSError:
-                pass
 
 
 def restore_database(
@@ -256,20 +255,14 @@ def restore_database(
 
     safety: str | None = None
     if dest.is_file():
-        safety_dir = (
-            Path(safety_backup_dir)
-            if safety_backup_dir
-            else dest.parent / "backups"
-        )
+        safety_dir = Path(safety_backup_dir) if safety_backup_dir else dest.parent / "backups"
         safety = str(backup_database(dest, backup_dir=safety_dir))
 
     # Materialize restore into a sibling temp DB first.
     tmp = dest.with_name(dest.name + ".restore-tmp")
     if tmp.exists():
-        try:
+        with contextlib.suppress(OSError):
             tmp.unlink()
-        except OSError:
-            pass
     _unlink_sqlite_sidecars(tmp)
 
     src_conn = sqlite3.connect(src, timeout=30)
@@ -294,10 +287,8 @@ def restore_database(
         tmp.replace(dest)
     finally:
         if tmp.exists():
-            try:
+            with contextlib.suppress(OSError):
                 tmp.unlink()
-            except OSError:
-                pass
         _unlink_sqlite_sidecars(tmp)
 
     return {

@@ -142,9 +142,7 @@ def acquire_permit(
                 "writer_generation=?, updated_at=? WHERE workspace_key=? AND status='WRITABLE'",
                 (op_id, worker_id, int(expected_generation), now, ws_key),
             )
-            if conn.execute(
-                "SELECT changes()"
-            ).fetchone()[0] != 1:
+            if conn.execute("SELECT changes()").fetchone()[0] != 1:
                 raise PermitError("workspace_cas_failed", "lost workspace write race")
 
         conn.execute(
@@ -190,9 +188,7 @@ def release_tool_operation(
         raise PermitError("invalid_status", final_status)
     now = _now()
     with immediate_transaction(db) as conn:
-        op = conn.execute(
-            "SELECT * FROM tool_operations WHERE id = ?", (tool_op_id,)
-        ).fetchone()
+        op = conn.execute("SELECT * FROM tool_operations WHERE id = ?", (tool_op_id,)).fetchone()
         if op is None:
             raise PermitError("tool_op_not_found", tool_op_id)
         if int(op["attempt_generation"]) != int(expected_generation):
@@ -232,7 +228,10 @@ def release_tool_operation(
                 (op["workspace_key"],),
             ).fetchone()
             if ws is not None and str(ws["status"]) == "AGENT_WRITING":
-                if final_status == "SUCCEEDED" and str(ws["active_agent_write_op_id"]) == tool_op_id:
+                if (
+                    final_status == "SUCCEEDED"
+                    and str(ws["active_agent_write_op_id"]) == tool_op_id
+                ):
                     conn.execute(
                         "UPDATE workspaces SET status='WRITABLE', "
                         "active_agent_write_op_id=NULL, writer_owner=NULL, "
@@ -250,9 +249,7 @@ def release_tool_operation(
                         (f"agent_write_{final_status.lower()}", now, op["workspace_key"]),
                     )
 
-        row = conn.execute(
-            "SELECT * FROM tool_operations WHERE id = ?", (tool_op_id,)
-        ).fetchone()
+        row = conn.execute("SELECT * FROM tool_operations WHERE id = ?", (tool_op_id,)).fetchone()
         assert row is not None
         return _tool_row(row)
 
@@ -298,14 +295,12 @@ def reclaim_attempt(
             raise PermitError("reclaim_cas_failed", "lost reclaim race")
 
         rows = conn.execute(
-            "SELECT id FROM tool_operations WHERE attempt_id=? "
-            "AND status IN ('PENDING','RUNNING')",
+            "SELECT id FROM tool_operations WHERE attempt_id=? AND status IN ('PENDING','RUNNING')",
             (attempt_id,),
         ).fetchall()
         for r in rows:
             conn.execute(
-                "UPDATE tool_operations SET status='FENCED_ABORTED', finished_at=? "
-                "WHERE id=?",
+                "UPDATE tool_operations SET status='FENCED_ABORTED', finished_at=? WHERE id=?",
                 (now, r["id"]),
             )
             fenced_ops.append(str(r["id"]))
@@ -326,9 +321,7 @@ def reclaim_attempt(
         assert row is not None
         attempt = _attempt_row(row)
 
-    ir = interrupt.interrupt_attempt(
-        attempt_id=attempt_id, container_id=container_id
-    )
+    ir = interrupt.interrupt_attempt(attempt_id=attempt_id, container_id=container_id)
     if not ir.confirmed_stopped:
         # Cannot re-arm; escalate to STOP_FAILED + keep workspace isolated
         with immediate_transaction(db) as conn:
@@ -419,7 +412,8 @@ def set_tools_armed(
     audit_detail: dict | None = None,
 ) -> ExecutionAttemptRow:
     """Only trusted callers (Baseline Inspector path) may arm tools."""
-    from typing import Any, Callable
+    from collections.abc import Callable
+    from typing import Any
 
     now = _now()
     with immediate_transaction(db) as conn:

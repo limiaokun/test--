@@ -336,9 +336,10 @@ def reclaim_expired_leases_for(
         elif job.updated_at:
             # Legacy running jobs without lease: treat as expired after lease_seconds.
             try:
-                if _parse_iso(job.updated_at) + timedelta(
-                    seconds=queue.settings.lease_seconds
-                ) > current:
+                if (
+                    _parse_iso(job.updated_at) + timedelta(seconds=queue.settings.lease_seconds)
+                    > current
+                ):
                     continue
             except ValueError:
                 pass
@@ -465,9 +466,7 @@ def process_one_job(
                     denied_reason = "policy_denied: platform_store_unavailable"
                 else:
                     payload = (
-                        dict(job.client_payload)
-                        if isinstance(job.client_payload, dict)
-                        else {}
+                        dict(job.client_payload) if isinstance(job.client_payload, dict) else {}
                     )
                     claim_tenant_id = resolve_tenant_id_for_platform_payload(
                         claim_store, payload, repository=job.repository
@@ -492,9 +491,7 @@ def process_one_job(
             # B4: after claim+auth, advance Assignment QUEUED → RUNNING
             try:
                 payload_asg = (
-                    dict(job.client_payload)
-                    if isinstance(job.client_payload, dict)
-                    else {}
+                    dict(job.client_payload) if isinstance(job.client_payload, dict) else {}
                 )
                 asg_id = str(payload_asg.get("assignment_id") or "").strip()
                 if asg_id and claim_store is not None and claim_tenant_id is not None:

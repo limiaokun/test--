@@ -38,9 +38,7 @@ def _user_session(store: PlatformStore, settings, *, login: str, github_id: int)
     tenant = store.primary_tenant_for_user(user.id)
     assert tenant is not None
     session = store.create_session(user_id=user.id, tenant_id=tenant.id)
-    cookie = build_set_cookie(
-        settings=settings, session_id=session.id, max_age_seconds=3600
-    )
+    cookie = build_set_cookie(settings=settings, session_id=session.id, max_age_seconds=3600)
     headers = {"Cookie": cookie.split(";", 1)[0]}
     return user, tenant, headers
 
@@ -101,9 +99,7 @@ def _seed_task_with_cost(
         },
         "model": model_name,
     }
-    (art_dir / "agent-result.json").write_text(
-        json.dumps(payload), encoding="utf-8"
-    )
+    (art_dir / "agent-result.json").write_text(json.dumps(payload), encoding="utf-8")
     (art_dir / "cost-report.json").write_text(
         json.dumps(
             {
