@@ -6,16 +6,16 @@ import html
 import shutil
 import subprocess
 import tempfile
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from issue_fix_bot.github_app import resolve_token_for_repository
 from issue_fix_bot.github_client import GitHubClient
 from issue_fix_bot.platform.integration_manager import integration_workspace_root
 from issue_fix_bot.platform.store import DeliveryRecordRow, PlatformStore
 from issue_fix_bot.publisher import PublishError
-
 
 _SKIP_ROOTS = {".git", ".issue-fix-bot"}
 _SKIP_FILES = {"README.integration"}
@@ -160,14 +160,10 @@ def publish_delivery(
     if detail.get("applied_from_artifact") is not True:
         raise ValueError("patch_artifact_required")
 
-    integ = store.get_integration_run(
-        tenant_id=tenant_id, run_id=delivery.integration_run_id
-    )
+    integ = store.get_integration_run(tenant_id=tenant_id, run_id=delivery.integration_run_id)
     if integ is None:
         raise ValueError("integration_not_found")
-    patches = store.list_integration_patches(
-        tenant_id=tenant_id, integration_run_id=integ.id
-    )
+    patches = store.list_integration_patches(tenant_id=tenant_id, integration_run_id=integ.id)
     if not any(is_artifact_applied_patch(p) for p in patches):
         raise ValueError("patch_artifact_required")
 
@@ -216,8 +212,7 @@ def publish_delivery(
     changed_files: list[str] = []
     try:
         changed_files = [
-            path.relative_to(workspace).as_posix()
-            for path in iter_workspace_files(workspace)
+            path.relative_to(workspace).as_posix() for path in iter_workspace_files(workspace)
         ]
         if not changed_files:
             raise ValueError("empty_workspace_changes")
@@ -226,13 +221,9 @@ def publish_delivery(
         from issue_fix_bot.fleet import load_effective_bot_config
         from issue_fix_bot.patch import PathPolicyError, validate_changed_paths
 
-        bot_cfg = load_effective_bot_config(
-            repo_root, repository=delivery.repository
-        ).config
+        bot_cfg = load_effective_bot_config(repo_root, repository=delivery.repository).config
         try:
-            changed_files = validate_changed_paths(
-                changed_files, bot_cfg, repo_dir=workspace
-            )
+            changed_files = validate_changed_paths(changed_files, bot_cfg, repo_dir=workspace)
         except PathPolicyError as exc:
             raise PublishError(f"artifact path policy failed: {exc}") from exc
 
@@ -275,11 +266,7 @@ def publish_delivery(
             gh = factory(resolved_token)
 
         repo = gh.get_repo(delivery.repository)
-        base_branch = (
-            bound.default_branch
-            or getattr(repo, "default_branch", None)
-            or "main"
-        )
+        base_branch = bound.default_branch or getattr(repo, "default_branch", None) or "main"
         existing = gh.get_open_pr_for_branch(repo, delivery.branch, base_branch)
         if existing is not None:
             url = getattr(existing, "html_url", None)
@@ -307,9 +294,7 @@ def publish_delivery(
             )
 
         cleanup_root = work_dir is None
-        root = Path(work_dir) if work_dir else Path(
-            tempfile.mkdtemp(prefix="ifb-delivery-clone-")
-        )
+        root = Path(work_dir) if work_dir else Path(tempfile.mkdtemp(prefix="ifb-delivery-clone-"))
         clone_dir = root / "repo"
         try:
             clone_dir.parent.mkdir(parents=True, exist_ok=True)
@@ -353,9 +338,7 @@ def publish_delivery(
             title = f"fix: integration {delivery.integration_run_id[-8:]}"
             pull = repo.create_pull(
                 title=title,
-                body=_pr_body(
-                    delivery, changed_files=changed_files, dry_run=False
-                ),
+                body=_pr_body(delivery, changed_files=changed_files, dry_run=False),
                 base=str(base_branch),
                 head=delivery.branch,
                 draft=True,

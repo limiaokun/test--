@@ -59,9 +59,7 @@ def acquire_dispatcher_lease(
     """CAS grab singleton. Increments fence_token on every successful acquire."""
     now = _now()
     with immediate_transaction(db) as conn:
-        row = conn.execute(
-            "SELECT * FROM dispatcher_singleton WHERE id='default'"
-        ).fetchone()
+        row = conn.execute("SELECT * FROM dispatcher_singleton WHERE id='default'").fetchone()
         if row is None:
             raise PermitError("dispatcher_missing", "default row missing")
         current_owner = row["owner"]
@@ -81,9 +79,7 @@ def acquire_dispatcher_lease(
             "lease_until=?, updated_at=? WHERE id='default'",
             (owner, lease_until, now),
         )
-        row2 = conn.execute(
-            "SELECT * FROM dispatcher_singleton WHERE id='default'"
-        ).fetchone()
+        row2 = conn.execute("SELECT * FROM dispatcher_singleton WHERE id='default'").fetchone()
         assert row2 is not None
         return DispatcherLease(
             owner=str(row2["owner"]),
@@ -108,9 +104,7 @@ def renew_dispatcher_lease(
         )
         if cur.rowcount != 1:
             raise PermitError("dispatcher_renew_failed", "owner/token mismatch")
-        row = conn.execute(
-            "SELECT * FROM dispatcher_singleton WHERE id='default'"
-        ).fetchone()
+        row = conn.execute("SELECT * FROM dispatcher_singleton WHERE id='default'").fetchone()
         assert row is not None
         return DispatcherLease(
             owner=str(row["owner"]),
@@ -119,14 +113,10 @@ def renew_dispatcher_lease(
         )
 
 
-def assert_dispatcher_holds(
-    db: PlatformDB, *, owner: str, fence_token: int
-) -> DispatcherLease:
+def assert_dispatcher_holds(db: PlatformDB, *, owner: str, fence_token: int) -> DispatcherLease:
     """Pre-enqueue check — does NOT close the race to actual enqueue/outbox update."""
     with immediate_transaction(db) as conn:
-        row = conn.execute(
-            "SELECT * FROM dispatcher_singleton WHERE id='default'"
-        ).fetchone()
+        row = conn.execute("SELECT * FROM dispatcher_singleton WHERE id='default'").fetchone()
         if row is None:
             raise PermitError("dispatcher_missing", "default row missing")
         if str(row["owner"] or "") != owner or int(row["fence_token"]) != int(fence_token):

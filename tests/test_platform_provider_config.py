@@ -107,7 +107,10 @@ def test_put_get_masks_key_and_empty_keeps(tmp_path: Path) -> None:
 
     row = store.get_provider_config(tenant.id)
     assert row is not None and row.api_key_encrypted
-    assert decrypt_secret(row.api_key_encrypted, secret=settings.config_secret) == "sk-secret-value-9999"
+    assert (
+        decrypt_secret(row.api_key_encrypted, secret=settings.config_secret)
+        == "sk-secret-value-9999"
+    )
 
     keep = handle_platform_request(
         method="PUT",
@@ -196,9 +199,7 @@ def test_enqueue_merges_platform_model(tmp_path: Path) -> None:
             "comment": {"body": "@bot fix"},
         },
     )
-    queue = JobQueue(
-        QueueSettings(enabled=True, directory=tmp_path / ".issue-fix-bot" / "queue")
-    )
+    queue = JobQueue(QueueSettings(enabled=True, directory=tmp_path / ".issue-fix-bot" / "queue"))
     job = enqueue_webhook_decision(decision, repo_root=tmp_path, queue=queue)
     assert job is not None
     assert job.client_payload.get("model") == "deepseek/platform-model"

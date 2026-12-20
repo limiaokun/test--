@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -48,8 +47,7 @@ _BAD_PATCH = b"not a unified diff at all\n"
 def _boot(tmp: Path):
     (tmp / ".github").mkdir(exist_ok=True)
     (tmp / ".github" / "issue-fix-bot.fleet.yml").write_text(
-        "require_allowlist: false\nqueue_enabled: true\n"
-        "queue_directory: .issue-fix-bot/queue\n",
+        "require_allowlist: false\nqueue_enabled: true\nqueue_directory: .issue-fix-bot/queue\n",
         encoding="utf-8",
     )
     env = {
@@ -72,9 +70,7 @@ def _auth(settings, store, login="b2qa", uid=77):
     tenant = store.primary_tenant_for_user(user.id)
     assert tenant is not None
     session = store.create_session(user_id=user.id, tenant_id=tenant.id)
-    cookie = build_set_cookie(
-        settings=settings, session_id=session.id, max_age_seconds=3600
-    )
+    cookie = build_set_cookie(settings=settings, session_id=session.id, max_age_seconds=3600)
     return {"Cookie": cookie.split(";", 1)[0]}, user, tenant
 
 
@@ -250,8 +246,8 @@ def _approved_fixture(tmp: Path, *, approve: bool = True, paths=None):
 
 
 def test_path001_path_plan_only_never_applied(tmp_path: Path) -> None:
-    settings, store, env, headers, user, tenant, plan, decision, run, task_id = (
-        _approved_fixture(tmp_path)
+    settings, store, env, headers, user, tenant, plan, decision, run, task_id = _approved_fixture(
+        tmp_path
     )
     # no artifact seeded
     result = apply_integration_patches(
@@ -263,16 +259,14 @@ def test_path001_path_plan_only_never_applied(tmp_path: Path) -> None:
         preview=False,
     )
     assert result.applied == []
-    patches = store.list_integration_patches(
-        tenant_id=tenant.id, integration_run_id=run.id
-    )
+    patches = store.list_integration_patches(tenant_id=tenant.id, integration_run_id=run.id)
     assert all(p.status != "APPLIED" for p in patches)
     assert any(p.status == "SKIPPED_NO_ARTIFACT" for p in patches)
 
 
 def test_path001b_preview_still_not_applied(tmp_path: Path) -> None:
-    settings, store, env, headers, user, tenant, plan, decision, run, task_id = (
-        _approved_fixture(tmp_path)
+    settings, store, env, headers, user, tenant, plan, decision, run, task_id = _approved_fixture(
+        tmp_path
     )
     result = apply_integration_patches(
         store,
@@ -283,15 +277,13 @@ def test_path001b_preview_still_not_applied(tmp_path: Path) -> None:
         preview=True,
     )
     assert result.applied == []
-    patches = store.list_integration_patches(
-        tenant_id=tenant.id, integration_run_id=run.id
-    )
+    patches = store.list_integration_patches(tenant_id=tenant.id, integration_run_id=run.id)
     assert all(p.status != "APPLIED" for p in patches)
 
 
 def test_pa002_empty_patch_never_applied(tmp_path: Path) -> None:
-    settings, store, env, headers, user, tenant, plan, decision, run, task_id = (
-        _approved_fixture(tmp_path)
+    settings, store, env, headers, user, tenant, plan, decision, run, task_id = _approved_fixture(
+        tmp_path
     )
     _seed_artifact(store, tmp_path, task_id, b"")
     result = apply_integration_patches(
@@ -302,15 +294,13 @@ def test_pa002_empty_patch_never_applied(tmp_path: Path) -> None:
         actor_user_id=user.id,
     )
     assert result.applied == []
-    patches = store.list_integration_patches(
-        tenant_id=tenant.id, integration_run_id=run.id
-    )
+    patches = store.list_integration_patches(tenant_id=tenant.id, integration_run_id=run.id)
     assert all(p.status != "APPLIED" for p in patches)
 
 
 def test_pv003_invalid_format_never_applied(tmp_path: Path) -> None:
-    settings, store, env, headers, user, tenant, plan, decision, run, task_id = (
-        _approved_fixture(tmp_path)
+    settings, store, env, headers, user, tenant, plan, decision, run, task_id = _approved_fixture(
+        tmp_path
     )
     _seed_artifact(store, tmp_path, task_id, _BAD_PATCH)
     result = apply_integration_patches(
@@ -321,9 +311,7 @@ def test_pv003_invalid_format_never_applied(tmp_path: Path) -> None:
         actor_user_id=user.id,
     )
     assert result.applied == []
-    patches = store.list_integration_patches(
-        tenant_id=tenant.id, integration_run_id=run.id
-    )
+    patches = store.list_integration_patches(tenant_id=tenant.id, integration_run_id=run.id)
     assert all(p.status != "APPLIED" for p in patches)
     assert any(p.status in {"INVALID", "SKIPPED_NO_ARTIFACT", "APPLY_FAILED"} for p in patches)
 
@@ -332,8 +320,8 @@ def test_pv003_invalid_format_never_applied(tmp_path: Path) -> None:
 
 
 def test_pauth001_unapproved_apply_denied(tmp_path: Path) -> None:
-    settings, store, env, headers, user, tenant, plan, decision, run, task_id = (
-        _approved_fixture(tmp_path, approve=False)
+    settings, store, env, headers, user, tenant, plan, decision, run, task_id = _approved_fixture(
+        tmp_path, approve=False
     )
     _seed_artifact(store, tmp_path, task_id, _PATCH_A.encode())
     resp = handle_platform_request(
@@ -347,24 +335,18 @@ def test_pauth001_unapproved_apply_denied(tmp_path: Path) -> None:
         repo_root=tmp_path,
     )
     assert resp is not None and resp.status in {403, 409}
-    patches = store.list_integration_patches(
-        tenant_id=tenant.id, integration_run_id=run.id
-    )
+    patches = store.list_integration_patches(tenant_id=tenant.id, integration_run_id=run.id)
     assert all(p.status != "APPLIED" for p in patches)
 
 
 def test_pauth003_revoke_then_apply_denied(tmp_path: Path) -> None:
-    settings, store, env, headers, user, tenant, plan, decision, run, task_id = (
-        _approved_fixture(tmp_path)
+    settings, store, env, headers, user, tenant, plan, decision, run, task_id = _approved_fixture(
+        tmp_path
     )
     _seed_artifact(store, tmp_path, task_id, _PATCH_A.encode())
     with store.db.connect() as conn:
-        conn.execute(
-            "UPDATE decisions SET status='CANCELLED' WHERE id=?", (decision.id,)
-        )
-        conn.execute(
-            "UPDATE development_plans SET status='CANCELLED' WHERE id=?", (plan.id,)
-        )
+        conn.execute("UPDATE decisions SET status='CANCELLED' WHERE id=?", (decision.id,))
+        conn.execute("UPDATE development_plans SET status='CANCELLED' WHERE id=?", (plan.id,))
         conn.commit()
     resp = handle_platform_request(
         method="POST",
@@ -379,22 +361,18 @@ def test_pauth003_revoke_then_apply_denied(tmp_path: Path) -> None:
     assert resp is not None and resp.status in {403, 409}
     assert all(
         p.status != "APPLIED"
-        for p in store.list_integration_patches(
-            tenant_id=tenant.id, integration_run_id=run.id
-        )
+        for p in store.list_integration_patches(tenant_id=tenant.id, integration_run_id=run.id)
     )
 
 
 def test_pauth004_expired_decision_apply_denied(tmp_path: Path) -> None:
-    settings, store, env, headers, user, tenant, plan, decision, run, task_id = (
-        _approved_fixture(tmp_path)
+    settings, store, env, headers, user, tenant, plan, decision, run, task_id = _approved_fixture(
+        tmp_path
     )
     _seed_artifact(store, tmp_path, task_id, _PATCH_A.encode())
     expired = (datetime.now(UTC) - timedelta(hours=2)).isoformat().replace("+00:00", "Z")
     with store.db.connect() as conn:
-        conn.execute(
-            "UPDATE decisions SET expires_at=? WHERE id=?", (expired, decision.id)
-        )
+        conn.execute("UPDATE decisions SET expires_at=? WHERE id=?", (expired, decision.id))
         conn.commit()
     resp = handle_platform_request(
         method="POST",
@@ -409,9 +387,7 @@ def test_pauth004_expired_decision_apply_denied(tmp_path: Path) -> None:
     assert resp is not None and resp.status in {403, 409}
     assert all(
         p.status != "APPLIED"
-        for p in store.list_integration_patches(
-            tenant_id=tenant.id, integration_run_id=run.id
-        )
+        for p in store.list_integration_patches(tenant_id=tenant.id, integration_run_id=run.id)
     )
 
 
@@ -419,8 +395,8 @@ def test_pauth004_expired_decision_apply_denied(tmp_path: Path) -> None:
 
 
 def test_apply001_real_file_and_git_evidence(tmp_path: Path) -> None:
-    settings, store, env, headers, user, tenant, plan, decision, run, task_id = (
-        _approved_fixture(tmp_path)
+    settings, store, env, headers, user, tenant, plan, decision, run, task_id = _approved_fixture(
+        tmp_path
     )
     art = _seed_artifact(store, tmp_path, task_id, _PATCH_A.encode())
     expected_sha = hashlib.sha256(art.read_bytes()).hexdigest()
@@ -455,9 +431,7 @@ def test_apply001_real_file_and_git_evidence(tmp_path: Path) -> None:
     )
     assert "feat.txt" in (diff.stdout or "")
 
-    patch = store.list_integration_patches(
-        tenant_id=tenant.id, integration_run_id=run.id
-    )[0]
+    patch = store.list_integration_patches(tenant_id=tenant.id, integration_run_id=run.id)[0]
     assert patch.status == "APPLIED"
     assert is_artifact_applied_patch(patch)
     assert patch.apply_mode == "artifact"
@@ -468,8 +442,8 @@ def test_apply001_real_file_and_git_evidence(tmp_path: Path) -> None:
 
 def test_pa005_tamper_content_after_stamp_rejected(tmp_path: Path) -> None:
     """Replace artifact bytes after seed but before apply — must not APPLIED with old trust."""
-    settings, store, env, headers, user, tenant, plan, decision, run, task_id = (
-        _approved_fixture(tmp_path)
+    settings, store, env, headers, user, tenant, plan, decision, run, task_id = _approved_fixture(
+        tmp_path
     )
     path = _seed_artifact(store, tmp_path, task_id, _PATCH_A.encode())
     # Tamper file on disk to different valid patch after DB artifact registration
@@ -483,9 +457,7 @@ def test_pa005_tamper_content_after_stamp_rejected(tmp_path: Path) -> None:
     )
     # Apply uses live file content; either APPLIED with B content or INVALID.
     # Critical: if APPLIED, workspace must match live bytes (B), and sha must match B.
-    patches = store.list_integration_patches(
-        tenant_id=tenant.id, integration_run_id=run.id
-    )
+    patches = store.list_integration_patches(tenant_id=tenant.id, integration_run_id=run.id)
     if result.applied:
         p = patches[0]
         assert p.content_sha256 == hashlib.sha256(_PATCH_B.encode()).hexdigest()
@@ -496,8 +468,8 @@ def test_pa005_tamper_content_after_stamp_rejected(tmp_path: Path) -> None:
 
 
 def test_apply011_idempotent_second_apply(tmp_path: Path) -> None:
-    settings, store, env, headers, user, tenant, plan, decision, run, task_id = (
-        _approved_fixture(tmp_path)
+    settings, store, env, headers, user, tenant, plan, decision, run, task_id = _approved_fixture(
+        tmp_path
     )
     _seed_artifact(store, tmp_path, task_id, _PATCH_A.encode())
     r1 = apply_integration_patches(
@@ -510,7 +482,7 @@ def test_apply011_idempotent_second_apply(tmp_path: Path) -> None:
     assert len(r1.applied) == 1
     workspace = Path(r1.workspace)
     before = (workspace / "feat.txt").read_text(encoding="utf-8")
-    r2 = apply_integration_patches(
+    apply_integration_patches(
         store,
         tenant_id=tenant.id,
         integration_run_id=run.id,
@@ -521,9 +493,7 @@ def test_apply011_idempotent_second_apply(tmp_path: Path) -> None:
     assert before == after
     rows = [
         p
-        for p in store.list_integration_patches(
-            tenant_id=tenant.id, integration_run_id=run.id
-        )
+        for p in store.list_integration_patches(tenant_id=tenant.id, integration_run_id=run.id)
         if p.status == "APPLIED"
     ]
     assert len(rows) == 1
@@ -533,8 +503,8 @@ def test_apply011_idempotent_second_apply(tmp_path: Path) -> None:
 
 
 def test_dpr001_deliver_without_applied_rejected(tmp_path: Path) -> None:
-    settings, store, env, headers, user, tenant, plan, decision, run, task_id = (
-        _approved_fixture(tmp_path)
+    settings, store, env, headers, user, tenant, plan, decision, run, task_id = _approved_fixture(
+        tmp_path
     )
     # skip apply
     resp = handle_platform_request(
@@ -558,8 +528,8 @@ def test_dpr001_deliver_without_applied_rejected(tmp_path: Path) -> None:
 
 def test_dpr003_validated_not_enough_need_applied(tmp_path: Path) -> None:
     """No APPLIED rows ⇒ deliver fails even if plan approved."""
-    settings, store, env, headers, user, tenant, plan, decision, run, task_id = (
-        _approved_fixture(tmp_path)
+    settings, store, env, headers, user, tenant, plan, decision, run, task_id = _approved_fixture(
+        tmp_path
     )
     _seed_artifact(store, tmp_path, task_id, _BAD_PATCH)
     apply_integration_patches(
@@ -571,9 +541,7 @@ def test_dpr003_validated_not_enough_need_applied(tmp_path: Path) -> None:
     )
     assert all(
         p.status != "APPLIED"
-        for p in store.list_integration_patches(
-            tenant_id=tenant.id, integration_run_id=run.id
-        )
+        for p in store.list_integration_patches(tenant_id=tenant.id, integration_run_id=run.id)
     )
     try:
         create_draft_delivery(
@@ -590,8 +558,8 @@ def test_dpr003_validated_not_enough_need_applied(tmp_path: Path) -> None:
 def test_dpr005_006_deliver_ok_then_revoke_blocks_publish(
     tmp_path: Path,
 ) -> None:
-    settings, store, env, headers, user, tenant, plan, decision, run, task_id = (
-        _approved_fixture(tmp_path)
+    settings, store, env, headers, user, tenant, plan, decision, run, task_id = _approved_fixture(
+        tmp_path
     )
     _seed_artifact(store, tmp_path, task_id, _PATCH_A.encode())
     applied = handle_platform_request(
@@ -621,12 +589,8 @@ def test_dpr005_006_deliver_ok_then_revoke_blocks_publish(
     assert delivery["detail"]["applied_from_artifact"] is True
 
     with store.db.connect() as conn:
-        conn.execute(
-            "UPDATE decisions SET status='CANCELLED' WHERE id=?", (decision.id,)
-        )
-        conn.execute(
-            "UPDATE development_plans SET status='CANCELLED' WHERE id=?", (plan.id,)
-        )
+        conn.execute("UPDATE decisions SET status='CANCELLED' WHERE id=?", (decision.id,))
+        conn.execute("UPDATE development_plans SET status='CANCELLED' WHERE id=?", (plan.id,))
         conn.commit()
 
     published = handle_platform_request(
@@ -643,8 +607,8 @@ def test_dpr005_006_deliver_ok_then_revoke_blocks_publish(
 
 
 def test_dpr011_dry_run_not_published(tmp_path: Path) -> None:
-    settings, store, env, headers, user, tenant, plan, decision, run, task_id = (
-        _approved_fixture(tmp_path)
+    settings, store, env, headers, user, tenant, plan, decision, run, task_id = _approved_fixture(
+        tmp_path
     )
     _seed_artifact(store, tmp_path, task_id, _PATCH_A.encode())
     handle_platform_request(
@@ -690,8 +654,8 @@ def test_dpr011_dry_run_not_published(tmp_path: Path) -> None:
 
 
 def test_apply012_concurrent_apply_one_applied_row(tmp_path: Path) -> None:
-    settings, store, env, headers, user, tenant, plan, decision, run, task_id = (
-        _approved_fixture(tmp_path)
+    settings, store, env, headers, user, tenant, plan, decision, run, task_id = _approved_fixture(
+        tmp_path
     )
     _seed_artifact(store, tmp_path, task_id, _PATCH_A.encode())
 
@@ -713,15 +677,11 @@ def test_apply012_concurrent_apply_one_applied_row(tmp_path: Path) -> None:
     assert len(ids) == 1
     rows = [
         p
-        for p in store.list_integration_patches(
-            tenant_id=tenant.id, integration_run_id=run.id
-        )
+        for p in store.list_integration_patches(tenant_id=tenant.id, integration_run_id=run.id)
         if p.status == "APPLIED"
     ]
     assert len(rows) == 1
-    workspace_candidates = list(
-        (tmp_path / ".issue-fix-bot").rglob("feat.txt")
-    )
+    workspace_candidates = list((tmp_path / ".issue-fix-bot").rglob("feat.txt"))
     assert workspace_candidates
     assert "feature-line-A" in workspace_candidates[0].read_text(encoding="utf-8")
 
@@ -731,15 +691,13 @@ def test_apply012_concurrent_apply_one_applied_row(tmp_path: Path) -> None:
 
 def test_pauth012_revoke_before_side_effect_window(tmp_path: Path) -> None:
     """Authorize once, revoke, then call apply — must deny (gate at entry)."""
-    settings, store, env, headers, user, tenant, plan, decision, run, task_id = (
-        _approved_fixture(tmp_path)
+    settings, store, env, headers, user, tenant, plan, decision, run, task_id = _approved_fixture(
+        tmp_path
     )
     _seed_artifact(store, tmp_path, task_id, _PATCH_A.encode())
     # revoke before any apply call
     with store.db.connect() as conn:
-        conn.execute(
-            "UPDATE decisions SET status='CANCELLED' WHERE id=?", (decision.id,)
-        )
+        conn.execute("UPDATE decisions SET status='CANCELLED' WHERE id=?", (decision.id,))
         conn.execute(
             "UPDATE development_plans SET status='AWAITING_APPROVAL' WHERE id=?",
             (plan.id,),
@@ -767,8 +725,8 @@ def test_pauth012_revoke_before_side_effect_window(tmp_path: Path) -> None:
 
 
 def test_audit_apply_denied_recorded(tmp_path: Path) -> None:
-    settings, store, env, headers, user, tenant, plan, decision, run, task_id = (
-        _approved_fixture(tmp_path, approve=False)
+    settings, store, env, headers, user, tenant, plan, decision, run, task_id = _approved_fixture(
+        tmp_path, approve=False
     )
     _seed_artifact(store, tmp_path, task_id, _PATCH_A.encode())
     handle_platform_request(
@@ -786,8 +744,8 @@ def test_audit_apply_denied_recorded(tmp_path: Path) -> None:
 
 
 def test_audit_apply_authorized_recorded(tmp_path: Path) -> None:
-    settings, store, env, headers, user, tenant, plan, decision, run, task_id = (
-        _approved_fixture(tmp_path)
+    settings, store, env, headers, user, tenant, plan, decision, run, task_id = _approved_fixture(
+        tmp_path
     )
     _seed_artifact(store, tmp_path, task_id, _PATCH_A.encode())
     handle_platform_request(

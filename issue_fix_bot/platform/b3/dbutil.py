@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
 from issue_fix_bot.platform.db import PlatformDB
@@ -16,10 +16,7 @@ def immediate_transaction(db: PlatformDB | Path | str) -> Iterator[sqlite3.Conne
 
     Callers must not nest SELECT-check then separate INSERT outside this block.
     """
-    if isinstance(db, PlatformDB):
-        path = db.path
-    else:
-        path = Path(db)
+    path = db.path if isinstance(db, PlatformDB) else Path(db)
     conn = sqlite3.connect(str(path), timeout=30.0, isolation_level=None)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
@@ -28,10 +25,8 @@ def immediate_transaction(db: PlatformDB | Path | str) -> Iterator[sqlite3.Conne
         yield conn
         conn.execute("COMMIT")
     except Exception:
-        try:
+        with suppress(sqlite3.Error):
             conn.execute("ROLLBACK")
-        except sqlite3.Error:
-            pass
         raise
     finally:
         conn.close()

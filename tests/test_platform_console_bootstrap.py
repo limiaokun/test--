@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from issue_fix_bot.backends.base import RuntimeDescriptor
 from issue_fix_bot.platform.config import load_platform_settings
 from issue_fix_bot.platform.db import PlatformDB, default_db_path
 from issue_fix_bot.platform.http_api import handle_platform_request
 from issue_fix_bot.platform.session import build_set_cookie
 from issue_fix_bot.platform.store import PlatformStore
-from issue_fix_bot.backends.base import RuntimeDescriptor
 
 
 def _write_fleet(tmp_path: Path) -> None:

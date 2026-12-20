@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from issue_fix_bot.cli import _enforce_cli_execution_policy
+from issue_fix_bot.config import BotConfig
 from issue_fix_bot.models import RunContext
 from issue_fix_bot.platform.config import load_platform_settings
 from issue_fix_bot.platform.db import PlatformDB, default_db_path
@@ -16,17 +18,13 @@ from issue_fix_bot.platform.http_api import handle_platform_request
 from issue_fix_bot.platform.session import build_set_cookie
 from issue_fix_bot.platform.store import PlatformStore
 from issue_fix_bot.queue import JobQueue, QueueSettings
-from issue_fix_bot.cli import _enforce_cli_execution_policy
-from issue_fix_bot.config import BotConfig
 
 
 def _write_fleet(tmp_path: Path) -> None:
     github = tmp_path / ".github"
     github.mkdir(exist_ok=True)
     (github / "issue-fix-bot.fleet.yml").write_text(
-        "require_allowlist: false\n"
-        "queue_enabled: true\n"
-        "queue_directory: .issue-fix-bot/queue\n",
+        "require_allowlist: false\nqueue_enabled: true\nqueue_directory: .issue-fix-bot/queue\n",
         encoding="utf-8",
     )
 
@@ -53,9 +51,7 @@ def _auth(settings, store, login: str = "alice"):
     tenant = store.primary_tenant_for_user(user.id)
     assert tenant is not None
     session = store.create_session(user_id=user.id, tenant_id=tenant.id)
-    cookie = build_set_cookie(
-        settings=settings, session_id=session.id, max_age_seconds=3600
-    )
+    cookie = build_set_cookie(settings=settings, session_id=session.id, max_age_seconds=3600)
     return {"Cookie": cookie.split(";", 1)[0]}, user, tenant
 
 
@@ -394,12 +390,8 @@ def test_revoked_approval_rejected(tmp_path: Path) -> None:
     )
     # Simulate revoke: wipe APPROVED back and cancel plan (ops/admin path)
     with store.db.connect() as conn:
-        conn.execute(
-            "UPDATE decisions SET status='CANCELLED' WHERE id=?", (decision.id,)
-        )
-        conn.execute(
-            "UPDATE development_plans SET status='CANCELLED' WHERE id=?", (plan.id,)
-        )
+        conn.execute("UPDATE decisions SET status='CANCELLED' WHERE id=?", (decision.id,))
+        conn.execute("UPDATE development_plans SET status='CANCELLED' WHERE id=?", (plan.id,))
         conn.commit()
 
     instance = store.create_agent_instance(
@@ -504,9 +496,7 @@ def test_orchestration_start_respects_gate(tmp_path: Path) -> None:
     assert decision is not None
     # Force plan READY without approval to isolate gate at start (bypass create orch check)
     with store.db.connect() as conn:
-        conn.execute(
-            "UPDATE development_plans SET status='READY' WHERE id=?", (plan.id,)
-        )
+        conn.execute("UPDATE development_plans SET status='READY' WHERE id=?", (plan.id,))
         conn.commit()
 
     created = handle_platform_request(
@@ -619,7 +609,11 @@ def test_standalone_http_without_plan_denied(tmp_path: Path) -> None:
         project_id=project.id,
         created_by=user.id,
     )
-    before = len(list((tmp_path / ".issue-fix-bot" / "queue").glob("*.json"))) if (tmp_path / ".issue-fix-bot" / "queue").exists() else 0
+    before = (
+        len(list((tmp_path / ".issue-fix-bot" / "queue").glob("*.json")))
+        if (tmp_path / ".issue-fix-bot" / "queue").exists()
+        else 0
+    )
     resp = handle_platform_request(
         method="POST",
         path=f"/api/agents/instances/{instance.id}/execute",
@@ -634,7 +628,11 @@ def test_standalone_http_without_plan_denied(tmp_path: Path) -> None:
     body = __import__("json").loads(resp.body)
     assert body.get("error") == "plan_required"
     assert body.get("enqueued") is False
-    after = len(list((tmp_path / ".issue-fix-bot" / "queue").glob("*.json"))) if (tmp_path / ".issue-fix-bot" / "queue").exists() else 0
+    after = (
+        len(list((tmp_path / ".issue-fix-bot" / "queue").glob("*.json")))
+        if (tmp_path / ".issue-fix-bot" / "queue").exists()
+        else 0
+    )
     assert after == before
     audits = _audit_policy_rows(store, tenant.id)
     assert any((a.detail or {}).get("error_code") == "plan_required" for a in audits)
@@ -731,17 +729,11 @@ def test_b11_retry_after_revoke_denied(tmp_path: Path) -> None:
     task_id = json.loads(first.body)["task"]["id"]
 
     with store.db.connect() as conn:
-        conn.execute(
-            "UPDATE decisions SET status='CANCELLED' WHERE id=?", (decision.id,)
-        )
-        conn.execute(
-            "UPDATE development_plans SET status='CANCELLED' WHERE id=?", (plan.id,)
-        )
+        conn.execute("UPDATE decisions SET status='CANCELLED' WHERE id=?", (decision.id,))
+        conn.execute("UPDATE development_plans SET status='CANCELLED' WHERE id=?", (plan.id,))
         conn.commit()
 
-    store.update_task_status(
-        task_id=task_id, status="failed", last_error="forced", reason="b11"
-    )
+    store.update_task_status(task_id=task_id, status="failed", last_error="forced", reason="b11")
     before = _queue_job_count(tmp_path)
     retry = handle_platform_request(
         method="POST",
@@ -792,12 +784,8 @@ def test_b11_recover_requeue_after_revoke_denied(tmp_path: Path) -> None:
     assert src_payload.get("agent_instance_id") == instance.id
 
     with store.db.connect() as conn:
-        conn.execute(
-            "UPDATE decisions SET status='CANCELLED' WHERE id=?", (decision.id,)
-        )
-        conn.execute(
-            "UPDATE development_plans SET status='CANCELLED' WHERE id=?", (plan.id,)
-        )
+        conn.execute("UPDATE decisions SET status='CANCELLED' WHERE id=?", (decision.id,))
+        conn.execute("UPDATE development_plans SET status='CANCELLED' WHERE id=?", (plan.id,))
         conn.commit()
 
     q = create_job_queue(load_queue_settings(repo_root=tmp_path))
@@ -812,8 +800,8 @@ def test_b11_recover_requeue_after_revoke_denied(tmp_path: Path) -> None:
     job.status = "running"
     job.attempts = 1
     assign_lease(job, lease_seconds=30, worker_id="dead:1")
-    job.lease_expires_at = (datetime.now(UTC) - timedelta(seconds=30)).isoformat().replace(
-        "+00:00", "Z"
+    job.lease_expires_at = (
+        (datetime.now(UTC) - timedelta(seconds=30)).isoformat().replace("+00:00", "Z")
     )
     q.save(job)
     task = upsert_task_from_queue_job(store, job, tenant_id=tenant.id)
@@ -876,12 +864,8 @@ def test_b11_worker_claim_reauth_after_revoke(tmp_path: Path) -> None:
     assert first is not None and first.status == 200
 
     with store.db.connect() as conn:
-        conn.execute(
-            "UPDATE decisions SET status='CANCELLED' WHERE id=?", (decision.id,)
-        )
-        conn.execute(
-            "UPDATE development_plans SET status='CANCELLED' WHERE id=?", (plan.id,)
-        )
+        conn.execute("UPDATE decisions SET status='CANCELLED' WHERE id=?", (decision.id,))
+        conn.execute("UPDATE development_plans SET status='CANCELLED' WHERE id=?", (plan.id,))
         conn.commit()
 
     q = create_job_queue(load_queue_settings(repo_root=tmp_path))
@@ -890,6 +874,8 @@ def test_b11_worker_claim_reauth_after_revoke(tmp_path: Path) -> None:
     job = process_one_job(q, repo_root=tmp_path, token_env=env)
     assert job is not None
     assert job.status in {"failed", "dead"}
-    assert "plan_not_executable" in (job.last_error or "") or "policy" in (
-        job.last_error or ""
-    ).lower() or "decision" in (job.last_error or "")
+    assert (
+        "plan_not_executable" in (job.last_error or "")
+        or "policy" in (job.last_error or "").lower()
+        or "decision" in (job.last_error or "")
+    )

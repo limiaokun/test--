@@ -36,8 +36,7 @@ index 0000000..1111111
 def _boot(tmp: Path):
     (tmp / ".github").mkdir(exist_ok=True)
     (tmp / ".github" / "issue-fix-bot.fleet.yml").write_text(
-        "require_allowlist: false\nqueue_enabled: true\n"
-        "queue_directory: .issue-fix-bot/queue\n",
+        "require_allowlist: false\nqueue_enabled: true\nqueue_directory: .issue-fix-bot/queue\n",
         encoding="utf-8",
     )
     env = {
@@ -60,9 +59,7 @@ def _auth(settings, store):
     tenant = store.primary_tenant_for_user(user.id)
     assert tenant is not None
     session = store.create_session(user_id=user.id, tenant_id=tenant.id)
-    cookie = build_set_cookie(
-        settings=settings, session_id=session.id, max_age_seconds=3600
-    )
+    cookie = build_set_cookie(settings=settings, session_id=session.id, max_age_seconds=3600)
     return {"Cookie": cookie.split(";", 1)[0]}, user, tenant
 
 
@@ -194,9 +191,7 @@ def test_formal_apply_has_no_gate_disable_parameter() -> None:
 
 
 def test_formal_apply_rejects_missing_triple(tmp_path: Path) -> None:
-    settings, store, env, headers, user, tenant, plan, run, ex, task_id = (
-        _approved_run(tmp_path)
-    )
+    settings, store, env, headers, user, tenant, plan, run, ex, task_id = _approved_run(tmp_path)
     store.add_integration_patch(
         tenant_id=tenant.id,
         integration_run_id=run.id,
@@ -216,16 +211,12 @@ def test_formal_apply_rejects_missing_triple(tmp_path: Path) -> None:
             repo_root=tmp_path,
             actor_user_id=user.id,
         )
-    patches = store.list_integration_patches(
-        tenant_id=tenant.id, integration_run_id=run.id
-    )
+    patches = store.list_integration_patches(tenant_id=tenant.id, integration_run_id=run.id)
     assert all(p.status == "PENDING" for p in patches)
 
 
 def test_formal_apply_rejects_non_succeeded_attempt(tmp_path: Path) -> None:
-    settings, store, env, headers, user, tenant, plan, run, ex, task_id = (
-        _approved_run(tmp_path)
-    )
+    settings, store, env, headers, user, tenant, plan, run, ex, task_id = _approved_run(tmp_path)
     repo = B3Repository(store.db)
     ws = f"ws/def/{ex.id}"
     repo.upsert_workspace(workspace_key=ws, tenant_id=tenant.id)
@@ -235,9 +226,7 @@ def test_formal_apply_rejects_non_succeeded_attempt(tmp_path: Path) -> None:
         attempt_generation=1,
         workspace_key=ws,
     )
-    claim_attempt(
-        store.db, attempt_id=att.id, expected_generation=1, worker_id="w"
-    )
+    claim_attempt(store.db, attempt_id=att.id, expected_generation=1, worker_id="w")
     mark_attempt_running(store.db, attempt_id=att.id, expected_generation=1)
     mark_attempt_terminal(
         store.db,
@@ -268,9 +257,7 @@ def test_formal_apply_rejects_non_succeeded_attempt(tmp_path: Path) -> None:
 
 
 def test_formal_apply_rejects_execution_mismatch(tmp_path: Path) -> None:
-    settings, store, env, headers, user, tenant, plan, run, ex, task_id = (
-        _approved_run(tmp_path)
-    )
+    settings, store, env, headers, user, tenant, plan, run, ex, task_id = _approved_run(tmp_path)
     other = store.create_agent_execution(
         tenant_id=tenant.id,
         agent_instance_id=store.list_agent_instances(tenant.id, limit=5)[0].id,
@@ -280,9 +267,7 @@ def test_formal_apply_rejects_execution_mismatch(tmp_path: Path) -> None:
         status="SUCCEEDED",
         created_by=user.id,
     )
-    aid, gen = bind_succeeded_delivery_attempt(
-        store, tenant_id=tenant.id, execution_id=other.id
-    )
+    aid, gen = bind_succeeded_delivery_attempt(store, tenant_id=tenant.id, execution_id=other.id)
     # Patch claims ex.id but triple points at other's attempt
     store.add_integration_patch(
         tenant_id=tenant.id,
@@ -307,15 +292,11 @@ def test_formal_apply_rejects_execution_mismatch(tmp_path: Path) -> None:
 
 
 def test_formal_apply_rejects_stale_generation(tmp_path: Path) -> None:
-    settings, store, env, headers, user, tenant, plan, run, ex, task_id = (
-        _approved_run(tmp_path)
-    )
+    settings, store, env, headers, user, tenant, plan, run, ex, task_id = _approved_run(tmp_path)
     old_id, old_gen = bind_succeeded_delivery_attempt(
         store, tenant_id=tenant.id, execution_id=ex.id, generation=1
     )
-    bind_succeeded_delivery_attempt(
-        store, tenant_id=tenant.id, execution_id=ex.id, generation=2
-    )
+    bind_succeeded_delivery_attempt(store, tenant_id=tenant.id, execution_id=ex.id, generation=2)
     store.add_integration_patch(
         tenant_id=tenant.id,
         integration_run_id=run.id,
@@ -339,12 +320,8 @@ def test_formal_apply_rejects_stale_generation(tmp_path: Path) -> None:
 
 
 def test_formal_apply_rejects_wrong_generation_on_patch(tmp_path: Path) -> None:
-    settings, store, env, headers, user, tenant, plan, run, ex, task_id = (
-        _approved_run(tmp_path)
-    )
-    aid, gen = bind_succeeded_delivery_attempt(
-        store, tenant_id=tenant.id, execution_id=ex.id
-    )
+    settings, store, env, headers, user, tenant, plan, run, ex, task_id = _approved_run(tmp_path)
+    aid, gen = bind_succeeded_delivery_attempt(store, tenant_id=tenant.id, execution_id=ex.id)
     store.add_integration_patch(
         tenant_id=tenant.id,
         integration_run_id=run.id,
@@ -368,12 +345,8 @@ def test_formal_apply_rejects_wrong_generation_on_patch(tmp_path: Path) -> None:
 
 
 def test_formal_apply_accepts_valid_triple(tmp_path: Path) -> None:
-    settings, store, env, headers, user, tenant, plan, run, ex, task_id = (
-        _approved_run(tmp_path)
-    )
-    aid, gen = bind_succeeded_delivery_attempt(
-        store, tenant_id=tenant.id, execution_id=ex.id
-    )
+    settings, store, env, headers, user, tenant, plan, run, ex, task_id = _approved_run(tmp_path)
+    aid, gen = bind_succeeded_delivery_attempt(store, tenant_id=tenant.id, execution_id=ex.id)
     store.add_integration_patch(
         tenant_id=tenant.id,
         integration_run_id=run.id,
@@ -394,16 +367,12 @@ def test_formal_apply_accepts_valid_triple(tmp_path: Path) -> None:
         actor_user_id=user.id,
     )
     assert result.applied
-    patches = store.list_integration_patches(
-        tenant_id=tenant.id, integration_run_id=run.id
-    )
+    patches = store.list_integration_patches(tenant_id=tenant.id, integration_run_id=run.id)
     assert any(p.status == "APPLIED" for p in patches)
 
 
 def test_http_apply_rejects_missing_triple(tmp_path: Path) -> None:
-    settings, store, env, headers, user, tenant, plan, run, ex, task_id = (
-        _approved_run(tmp_path)
-    )
+    settings, store, env, headers, user, tenant, plan, run, ex, task_id = _approved_run(tmp_path)
     store.add_integration_patch(
         tenant_id=tenant.id,
         integration_run_id=run.id,

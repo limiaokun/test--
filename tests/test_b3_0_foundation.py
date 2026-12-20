@@ -195,9 +195,7 @@ def test_workspace_and_apply_operation_status_separation(tmp_path: Path) -> None
     )
     repo.set_workspace_status(ws.workspace_key, status="APPLYING")
     repo.finish_apply_operation(op.id, status="FAILED", error="boom")
-    repo.set_workspace_status(
-        ws.workspace_key, status="DIRTY", dirty_reason="apply_failed"
-    )
+    repo.set_workspace_status(ws.workspace_key, status="DIRTY", dirty_reason="apply_failed")
 
     closed = repo.get_apply_operation(op.id)
     ws2 = repo.get_workspace(ws.workspace_key)

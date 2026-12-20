@@ -1,4 +1,4 @@
-"""Agent B independent QA: B4 Assignment model, state machine, capability, priority, cancel, audit."""
+"""Agent B independent QA: B4 assignment model, state machine, capability, priority."""
 
 from __future__ import annotations
 
@@ -24,8 +24,7 @@ from issue_fix_bot.platform.store import PlatformStore
 def _boot(tmp: Path):
     (tmp / ".github").mkdir(exist_ok=True)
     (tmp / ".github" / "issue-fix-bot.fleet.yml").write_text(
-        "require_allowlist: false\nqueue_enabled: true\n"
-        "queue_directory: .issue-fix-bot/queue\n",
+        "require_allowlist: false\nqueue_enabled: true\nqueue_directory: .issue-fix-bot/queue\n",
         encoding="utf-8",
     )
     env = {
@@ -48,9 +47,7 @@ def _auth(settings, store, *, login="b4ind", uid=801):
     tenant = store.primary_tenant_for_user(user.id)
     assert tenant is not None
     session = store.create_session(user_id=user.id, tenant_id=tenant.id)
-    cookie = build_set_cookie(
-        settings=settings, session_id=session.id, max_age_seconds=3600
-    )
+    cookie = build_set_cookie(settings=settings, session_id=session.id, max_age_seconds=3600)
     return {"Cookie": cookie.split(";", 1)[0]}, user, tenant
 
 
@@ -147,9 +144,7 @@ def test_mdl_assignment_persists_capabilities_and_retries(tmp_path: Path) -> Non
         _plan_tasks,
     ) = _seed_orch(tmp_path)
     # Refresh after orch start (PENDING→READY in DB; create return is stale)
-    asg = store.get_orchestration_assignment(
-        tenant_id=tenant.id, assignment_id=assignments[0].id
-    )
+    asg = store.get_orchestration_assignment(tenant_id=tenant.id, assignment_id=assignments[0].id)
     assert asg is not None
     assert asg.id.startswith("orcas_")
     assert asg.run_id == orch.id
@@ -182,9 +177,7 @@ def test_mdl_cross_tenant_get_assignment_isolated(tmp_path: Path) -> None:
     asg = assignments[0]
     _, user_b, tenant_b = _auth(settings, store, login="other", uid=802)
     assert tenant_b.id != tenant.id
-    leaked = store.get_orchestration_assignment(
-        tenant_id=tenant_b.id, assignment_id=asg.id
-    )
+    leaked = store.get_orchestration_assignment(tenant_id=tenant_b.id, assignment_id=asg.id)
     assert leaked is None
     resp = handle_platform_request(
         method="GET",
@@ -217,9 +210,7 @@ def test_sm_happy_path_ready_queued_running_succeeded(tmp_path: Path) -> None:
             status="READY",
             expected_status="PENDING",
         )
-        asg = store.get_orchestration_assignment(
-            tenant_id=tenant.id, assignment_id=asg.id
-        )
+        asg = store.get_orchestration_assignment(tenant_id=tenant.id, assignment_id=asg.id)
         assert asg is not None
 
     disp = dispatch_assignment(
@@ -236,9 +227,7 @@ def test_sm_happy_path_ready_queued_running_succeeded(tmp_path: Path) -> None:
     assert asg.queued_at
     assert asg.dispatch_attempt_id
 
-    started = mark_assignment_started_on_claim(
-        store, tenant_id=tenant.id, assignment_id=asg.id
-    )
+    started = mark_assignment_started_on_claim(store, tenant_id=tenant.id, assignment_id=asg.id)
     assert started is not None and started.status == "RUNNING"
     assert started.started_at
 
@@ -254,8 +243,7 @@ def test_sm_happy_path_ready_queued_running_succeeded(tmp_path: Path) -> None:
     )
     with store.db.connect() as conn:
         conn.execute(
-            "UPDATE agent_executions SET status='SUCCEEDED', finished_at=created_at "
-            "WHERE id=?",
+            "UPDATE agent_executions SET status='SUCCEEDED', finished_at=created_at WHERE id=?",
             (ex.id,),
         )
         conn.commit()
@@ -301,9 +289,7 @@ def test_sm_illegal_transitions_rejected(tmp_path: Path) -> None:
     assert cur is not None and cur.status != "SUCCEEDED"
 
     # Force CANCELLED then try RUNNING
-    cancel_assignment(
-        store, tenant_id=tenant.id, assignment_id=asg.id, actor_user_id=user.id
-    )
+    cancel_assignment(store, tenant_id=tenant.id, assignment_id=asg.id, actor_user_id=user.id)
     again = store.update_orchestration_assignment_status(
         tenant_id=tenant.id,
         assignment_id=asg.id,
@@ -326,9 +312,7 @@ def test_sm_duplicate_running_claim_idempotent(tmp_path: Path) -> None:
             status="READY",
             expected_status="PENDING",
         )
-        asg = store.get_orchestration_assignment(
-            tenant_id=tenant.id, assignment_id=asg.id
-        )
+        asg = store.get_orchestration_assignment(tenant_id=tenant.id, assignment_id=asg.id)
         assert asg is not None
     assert dispatch_assignment(
         store,
@@ -338,12 +322,8 @@ def test_sm_duplicate_running_claim_idempotent(tmp_path: Path) -> None:
         created_by=user.id,
         env=env,
     ).ok
-    r1 = mark_assignment_started_on_claim(
-        store, tenant_id=tenant.id, assignment_id=asg.id
-    )
-    r2 = mark_assignment_started_on_claim(
-        store, tenant_id=tenant.id, assignment_id=asg.id
-    )
+    r1 = mark_assignment_started_on_claim(store, tenant_id=tenant.id, assignment_id=asg.id)
+    r2 = mark_assignment_started_on_claim(store, tenant_id=tenant.id, assignment_id=asg.id)
     assert r1 is not None and r2 is not None
     assert r1.status == "RUNNING" and r2.status == "RUNNING"
     # Only one started_at path; second is idempotent read
@@ -354,18 +334,14 @@ def test_sm_duplicate_running_claim_idempotent(tmp_path: Path) -> None:
 
 
 def test_cap_matching_matrix() -> None:
-    assert agent_satisfies_capabilities(
-        ["code", "patch"], ["backend_development"]
-    )
+    assert agent_satisfies_capabilities(["code", "patch"], ["backend_development"])
     assert agent_satisfies_capabilities(["review"], ["code_review"])
     assert not agent_satisfies_capabilities(["review"], ["backend_development"])
     assert agent_satisfies_capabilities(
         ["code", "patch", "readonly"],
         ["backend_development", "code_analysis"],
     )
-    assert not agent_satisfies_capabilities(
-        ["code"], ["backend_development", "test"]
-    )
+    assert not agent_satisfies_capabilities(["code"], ["backend_development", "test"])
 
 
 def test_cap_disabled_and_concurrency_excluded(tmp_path: Path) -> None:
@@ -385,9 +361,7 @@ def test_cap_disabled_and_concurrency_excluded(tmp_path: Path) -> None:
     ) = _seed_orch(tmp_path)
     asg = assignments[0]
     inst = instances[0]
-    store.update_agent_instance_status(
-        tenant_id=tenant.id, instance_id=inst.id, status="DISABLED"
-    )
+    store.update_agent_instance_status(tenant_id=tenant.id, instance_id=inst.id, status="DISABLED")
     # refresh assignment required caps
     store.update_orchestration_assignment_status(
         tenant_id=tenant.id,
@@ -398,17 +372,13 @@ def test_cap_disabled_and_concurrency_excluded(tmp_path: Path) -> None:
     )
     asg = store.get_orchestration_assignment(tenant_id=tenant.id, assignment_id=asg.id)
     assert asg is not None
-    decision = select_agent_for_assignment(
-        store, tenant_id=tenant.id, assignment=asg
-    )
+    decision = select_agent_for_assignment(store, tenant_id=tenant.id, assignment=asg)
     assert decision.selected is None
     assert decision.reason in {"no_eligible_agent", "no_candidate_agents"}
     assert any(r["reason"] == "agent_unavailable" for r in decision.rejected)
 
     # Re-enable but hit concurrency
-    store.update_agent_instance_status(
-        tenant_id=tenant.id, instance_id=inst.id, status="AVAILABLE"
-    )
+    store.update_agent_instance_status(tenant_id=tenant.id, instance_id=inst.id, status="AVAILABLE")
     with store.db.connect() as conn:
         conn.execute(
             "UPDATE agent_instances SET max_concurrent_assignments=1, "
@@ -416,9 +386,7 @@ def test_cap_disabled_and_concurrency_excluded(tmp_path: Path) -> None:
             (inst.id,),
         )
         conn.commit()
-    decision2 = select_agent_for_assignment(
-        store, tenant_id=tenant.id, assignment=asg
-    )
+    decision2 = select_agent_for_assignment(store, tenant_id=tenant.id, assignment=asg)
     assert decision2.selected is None
     assert any(r["reason"] == "concurrency_limit" for r in decision2.rejected)
 
@@ -453,9 +421,7 @@ def test_priority_order_in_tick(tmp_path: Path) -> None:
     plan, orch, assignments = _rest[1], _rest[2], _rest[3]
     by_title = {}
     for a in assignments:
-        fresh = store.get_orchestration_assignment(
-            tenant_id=tenant.id, assignment_id=a.id
-        )
+        fresh = store.get_orchestration_assignment(tenant_id=tenant.id, assignment_id=a.id)
         assert fresh is not None
         pt = None
         for t in store.list_plan_tasks(tenant_id=tenant.id, plan_id=plan.id):
@@ -487,9 +453,7 @@ def test_priority_order_in_tick(tmp_path: Path) -> None:
     assert results[0].ok
     queued = [
         a
-        for a in store.list_orchestration_assignments(
-            tenant_id=tenant.id, run_id=orch.id
-        )
+        for a in store.list_orchestration_assignments(tenant_id=tenant.id, run_id=orch.id)
         if a.status == "QUEUED"
     ]
     assert len(queued) == 1
@@ -503,9 +467,7 @@ def test_cancel_before_queue_blocks_dispatch(tmp_path: Path) -> None:
     settings, store, env, _headers, user, tenant, *_rest = _seed_orch(tmp_path)
     assignments = _rest[3]
     asg = assignments[0]
-    cancel_assignment(
-        store, tenant_id=tenant.id, assignment_id=asg.id, actor_user_id=user.id
-    )
+    cancel_assignment(store, tenant_id=tenant.id, assignment_id=asg.id, actor_user_id=user.id)
     asg = store.get_orchestration_assignment(tenant_id=tenant.id, assignment_id=asg.id)
     assert asg is not None and asg.status == "CANCELLED"
     disp = dispatch_assignment(
@@ -532,9 +494,7 @@ def test_cancel_queued_prevents_second_claim_transition(tmp_path: Path) -> None:
             status="READY",
             expected_status=asg.status,
         )
-        asg = store.get_orchestration_assignment(
-            tenant_id=tenant.id, assignment_id=asg.id
-        )
+        asg = store.get_orchestration_assignment(tenant_id=tenant.id, assignment_id=asg.id)
         assert asg is not None
     assert dispatch_assignment(
         store,
@@ -544,13 +504,9 @@ def test_cancel_queued_prevents_second_claim_transition(tmp_path: Path) -> None:
         created_by=user.id,
         env=env,
     ).ok
-    cancel_assignment(
-        store, tenant_id=tenant.id, assignment_id=asg.id, actor_user_id=user.id
-    )
+    cancel_assignment(store, tenant_id=tenant.id, assignment_id=asg.id, actor_user_id=user.id)
     # Claim transition expects QUEUED — must not move CANCELLED → RUNNING
-    started = mark_assignment_started_on_claim(
-        store, tenant_id=tenant.id, assignment_id=asg.id
-    )
+    started = mark_assignment_started_on_claim(store, tenant_id=tenant.id, assignment_id=asg.id)
     assert started is not None and started.status == "CANCELLED"
 
 
@@ -568,9 +524,7 @@ def test_audit_dispatch_and_lifecycle_events(tmp_path: Path) -> None:
             status="READY",
             expected_status=asg.status,
         )
-        asg = store.get_orchestration_assignment(
-            tenant_id=tenant.id, assignment_id=asg.id
-        )
+        asg = store.get_orchestration_assignment(tenant_id=tenant.id, assignment_id=asg.id)
         assert asg is not None
     assert dispatch_assignment(
         store,
@@ -580,9 +534,7 @@ def test_audit_dispatch_and_lifecycle_events(tmp_path: Path) -> None:
         created_by=user.id,
         env=env,
     ).ok
-    mark_assignment_started_on_claim(
-        store, tenant_id=tenant.id, assignment_id=asg.id
-    )
+    mark_assignment_started_on_claim(store, tenant_id=tenant.id, assignment_id=asg.id)
     actions = {a.action for a in store.list_audit_logs(tenant_id=tenant.id, limit=200)}
     assert "assignment.queued" in actions
     assert "assignment.started" in actions

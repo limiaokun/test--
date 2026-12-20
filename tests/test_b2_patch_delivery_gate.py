@@ -28,8 +28,7 @@ def _boot(tmp_path: Path):
     github = tmp_path / ".github"
     github.mkdir(exist_ok=True)
     (github / "issue-fix-bot.fleet.yml").write_text(
-        "require_allowlist: false\nqueue_enabled: true\n"
-        "queue_directory: .issue-fix-bot/queue\n",
+        "require_allowlist: false\nqueue_enabled: true\nqueue_directory: .issue-fix-bot/queue\n",
         encoding="utf-8",
     )
     env = {
@@ -52,9 +51,7 @@ def _auth(settings, store):
     tenant = store.primary_tenant_for_user(user.id)
     assert tenant is not None
     session = store.create_session(user_id=user.id, tenant_id=tenant.id)
-    cookie = build_set_cookie(
-        settings=settings, session_id=session.id, max_age_seconds=3600
-    )
+    cookie = build_set_cookie(settings=settings, session_id=session.id, max_age_seconds=3600)
     return {"Cookie": cookie.split(";", 1)[0]}, user, tenant
 
 
@@ -175,16 +172,12 @@ def _high_plan_integration(tmp_path: Path):
 
 
 def test_apply_denied_after_decision_revoked(tmp_path: Path) -> None:
-    settings, store, env, headers, user, tenant, plan, decision, run = (
-        _high_plan_integration(tmp_path)
+    settings, store, env, headers, user, tenant, plan, decision, run = _high_plan_integration(
+        tmp_path
     )
     with store.db.connect() as conn:
-        conn.execute(
-            "UPDATE decisions SET status='CANCELLED' WHERE id=?", (decision.id,)
-        )
-        conn.execute(
-            "UPDATE development_plans SET status='CANCELLED' WHERE id=?", (plan.id,)
-        )
+        conn.execute("UPDATE decisions SET status='CANCELLED' WHERE id=?", (decision.id,))
+        conn.execute("UPDATE development_plans SET status='CANCELLED' WHERE id=?", (plan.id,))
         conn.commit()
 
     resp = handle_platform_request(
@@ -205,19 +198,15 @@ def test_apply_denied_after_decision_revoked(tmp_path: Path) -> None:
         "decision_revoked",
         "policy_denied",
     }
-    patches = store.list_integration_patches(
-        tenant_id=tenant.id, integration_run_id=run.id
-    )
+    patches = store.list_integration_patches(tenant_id=tenant.id, integration_run_id=run.id)
     assert all(p.status != "APPLIED" for p in patches)
 
 
 def test_empty_patch_rejected(tmp_path: Path) -> None:
-    settings, store, env, headers, user, tenant, plan, decision, run = (
-        _high_plan_integration(tmp_path)
+    settings, store, env, headers, user, tenant, plan, decision, run = _high_plan_integration(
+        tmp_path
     )
-    patches = store.list_integration_patches(
-        tenant_id=tenant.id, integration_run_id=run.id
-    )
+    patches = store.list_integration_patches(tenant_id=tenant.id, integration_run_id=run.id)
     task_id = patches[0].platform_task_id
     assert task_id
     # overwrite with empty content
@@ -231,19 +220,15 @@ def test_empty_patch_rejected(tmp_path: Path) -> None:
         actor_user_id=user.id,
     )
     assert result.applied == []
-    refreshed = store.list_integration_patches(
-        tenant_id=tenant.id, integration_run_id=run.id
-    )
+    refreshed = store.list_integration_patches(tenant_id=tenant.id, integration_run_id=run.id)
     # Empty bytes are treated as missing artifact or INVALID — never APPLIED.
-    assert any(
-        p.status in {"INVALID", "SKIPPED_NO_ARTIFACT"} for p in refreshed
-    )
+    assert any(p.status in {"INVALID", "SKIPPED_NO_ARTIFACT"} for p in refreshed)
     assert all(p.status != "APPLIED" for p in refreshed)
 
 
 def test_concurrent_apply_single_success(tmp_path: Path) -> None:
-    settings, store, env, headers, user, tenant, plan, decision, run = (
-        _high_plan_integration(tmp_path)
+    settings, store, env, headers, user, tenant, plan, decision, run = _high_plan_integration(
+        tmp_path
     )
 
     def _once() -> list[str]:
@@ -264,9 +249,7 @@ def test_concurrent_apply_single_success(tmp_path: Path) -> None:
     assert len(applied_ids) == 1
     rows = [
         p
-        for p in store.list_integration_patches(
-            tenant_id=tenant.id, integration_run_id=run.id
-        )
+        for p in store.list_integration_patches(tenant_id=tenant.id, integration_run_id=run.id)
         if p.status == "APPLIED"
     ]
     assert len(rows) == 1

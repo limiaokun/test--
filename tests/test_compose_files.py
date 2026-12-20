@@ -38,9 +38,7 @@ def test_compose_docs_and_env_example_exist() -> None:
     assert (ROOT / "deploy" / "compose.fleet.yml").is_file()
     assert (ROOT / "deploy" / "compose-up.sh").is_file()
     assert (ROOT / "deploy" / "backup.sh").is_file()
-    fleet = yaml.safe_load(
-        (ROOT / "deploy" / "compose.fleet.yml").read_text(encoding="utf-8")
-    )
+    fleet = yaml.safe_load((ROOT / "deploy" / "compose.fleet.yml").read_text(encoding="utf-8"))
     assert fleet["queue_backend"] == "redis"
     assert fleet["queue_enabled"] is True
 
@@ -53,9 +51,7 @@ def test_rel030_readme_and_setup_guides() -> None:
     assert "docs/PROVIDER_SETUP.md" in readme
     assert (ROOT / "docs" / "GITHUB_APP_SETUP.md").is_file()
     assert (ROOT / "docs" / "PROVIDER_SETUP.md").is_file()
-    assert "OAuth App" in (ROOT / "docs" / "GITHUB_APP_SETUP.md").read_text(
-        encoding="utf-8"
-    )
+    assert "OAuth App" in (ROOT / "docs" / "GITHUB_APP_SETUP.md").read_text(encoding="utf-8")
     assert "LiteLLM" in (ROOT / "docs" / "PROVIDER_SETUP.md").read_text(encoding="utf-8")
 
 
@@ -69,9 +65,7 @@ def test_rel038_examples_pack() -> None:
     root_ex = ROOT / "examples"
     assert (root_ex / "README.md").is_file()
     assert (root_ex / "demo-checklist.md").is_file()
-    bot = yaml.safe_load(
-        (root_ex / "bot-config" / "issue-fix-bot.yml").read_text(encoding="utf-8")
-    )
+    bot = yaml.safe_load((root_ex / "bot-config" / "issue-fix-bot.yml").read_text(encoding="utf-8"))
     assert bot["model"]
     assert "allowed_paths" in bot
     fleet = yaml.safe_load(
@@ -80,9 +74,7 @@ def test_rel038_examples_pack() -> None:
     assert "repositories" in fleet
     skill = (root_ex / "skills" / "hello-review.md").read_text(encoding="utf-8")
     assert skill.lstrip().startswith("---")
-    schema = json.loads(
-        (root_ex / "workflow" / "minimal-schema.json").read_text(encoding="utf-8")
-    )
+    schema = json.loads((root_ex / "workflow" / "minimal-schema.json").read_text(encoding="utf-8"))
     validated = validate_workflow_schema(schema)
     assert len(validated["nodes"]) >= 4
     readme = (ROOT / "README.md").read_text(encoding="utf-8")

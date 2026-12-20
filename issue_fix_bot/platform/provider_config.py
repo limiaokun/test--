@@ -93,7 +93,9 @@ def upsert_from_payload(
     config_secret: str,
 ) -> ProviderConfigRow:
     existing = store.get_provider_config(tenant_id)
-    provider = str(payload.get("provider") or (existing.provider if existing else "deepseek")).strip()
+    provider = str(
+        payload.get("provider") or (existing.provider if existing else "deepseek")
+    ).strip()
     api_base = payload.get("api_base_url")
     if api_base is not None:
         api_base = str(api_base).strip() or None
@@ -104,9 +106,12 @@ def upsert_from_payload(
     keep_api_key = False
     clear_api_key = False
     encrypted: str | None = None
-    if api_key_raw is None or (isinstance(api_key_raw, str) and not api_key_raw.strip()):
-        keep_api_key = True
-    elif isinstance(api_key_raw, str) and api_key_raw.strip() in {"", "-"}:
+    if (
+        api_key_raw is None
+        or (isinstance(api_key_raw, str) and not api_key_raw.strip())
+        or isinstance(api_key_raw, str)
+        and api_key_raw.strip() in {"", "-"}
+    ):
         keep_api_key = True
     else:
         encrypted = encrypt_secret(str(api_key_raw).strip(), secret=config_secret)
@@ -179,13 +184,9 @@ def upsert_from_payload(
         fallback_models_json=fallback_json,
         mode_models_json=mode_json,
         cost_limit=_num("cost_limit", existing.cost_limit if existing else None),  # type: ignore[arg-type]
-        daily_cost_limit=_num(
-            "daily_cost_limit", existing.daily_cost_limit if existing else None
-        ),  # type: ignore[arg-type]
+        daily_cost_limit=_num("daily_cost_limit", existing.daily_cost_limit if existing else None),  # type: ignore[arg-type]
         max_steps=_num("max_steps", existing.max_steps if existing else None),  # type: ignore[arg-type]
-        timeout_seconds=_num(
-            "timeout_seconds", existing.timeout_seconds if existing else None
-        ),  # type: ignore[arg-type]
+        timeout_seconds=_num("timeout_seconds", existing.timeout_seconds if existing else None),  # type: ignore[arg-type]
         agent_backend=agent_backend,
     )
 
@@ -233,12 +234,9 @@ def apply_provider_to_payload_for_repo(
     from issue_fix_bot.platform.tasks import resolve_tenant_id_for_repository
 
     resolved = store
-    secret = config_secret
     if resolved is None:
         settings, resolved = create_platform(repo_root=repo_root, env=env)
-        if settings is not None:
-            secret = settings.config_secret
-        elif resolved is None:
+        if settings is None and resolved is None:
             resolved = open_platform_store(repo_root, env=env)
     if resolved is None:
         return payload

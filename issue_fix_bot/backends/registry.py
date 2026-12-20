@@ -103,10 +103,7 @@ CLI_SPECS: tuple[CliSpec, ...] = (
         version_args=("--version",),
         fix_args=("--profile", "headless"),
         readonly_args=("--profile", "headless"),
-        notes=(
-            "使用 DSH headless；提示词经 stdin 传入，需要 DEEPSEEK_API_KEY "
-            "或 DSH 已保存的凭证"
-        ),
+        notes=("使用 DSH headless；提示词经 stdin 传入，需要 DEEPSEEK_API_KEY 或 DSH 已保存的凭证"),
         runnable=True,
         capabilities=("repo_read", "patch", "test"),
         auth_env_keys=("DEEPSEEK_API_KEY",),

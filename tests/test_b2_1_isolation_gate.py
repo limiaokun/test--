@@ -33,8 +33,7 @@ index 0000000..1111111
 def _boot(tmp: Path):
     (tmp / ".github").mkdir(exist_ok=True)
     (tmp / ".github" / "issue-fix-bot.fleet.yml").write_text(
-        "require_allowlist: false\nqueue_enabled: true\n"
-        "queue_directory: .issue-fix-bot/queue\n",
+        "require_allowlist: false\nqueue_enabled: true\nqueue_directory: .issue-fix-bot/queue\n",
         encoding="utf-8",
     )
     env = {
@@ -57,9 +56,7 @@ def _auth(settings, store, *, login="b21a", uid=501):
     tenant = store.primary_tenant_for_user(user.id)
     assert tenant is not None
     session = store.create_session(user_id=user.id, tenant_id=tenant.id)
-    cookie = build_set_cookie(
-        settings=settings, session_id=session.id, max_age_seconds=3600
-    )
+    cookie = build_set_cookie(settings=settings, session_id=session.id, max_age_seconds=3600)
     return {"Cookie": cookie.split(";", 1)[0]}, user, tenant
 
 
@@ -105,9 +102,7 @@ def _fixture(tmp: Path, *, repo="b21a/demo", project_slug="default"):
     if project_slug == "default":
         project = store.ensure_default_project(tenant.id)
     else:
-        project = store.create_project(
-            tenant_id=tenant.id, slug=project_slug, name=project_slug
-        )
+        project = store.create_project(tenant_id=tenant.id, slug=project_slug, name=project_slug)
     _bind(store, tenant.id, repo, installation_id=501, project_id=project.id)
     store.ensure_builtin_agent_templates(tenant.id)
     tpl = store.get_agent_template_by_slug(tenant_id=tenant.id, slug="coder")
@@ -193,8 +188,8 @@ def _workspace_feat_exists(tmp: Path, run_id: str) -> bool:
 
 
 def test_pauth005_wrong_user_approval_denied(tmp_path: Path) -> None:
-    settings, store, env, headers, user_a, tenant_a, plan, decision, run, project = (
-        _fixture(tmp_path)
+    settings, store, env, headers, user_a, tenant_a, plan, decision, run, project = _fixture(
+        tmp_path
     )
     # User B in a different tenant — not a member of tenant_a
     _headers_b, user_b, tenant_b = _auth(settings, store, login="b21b", uid=502)
@@ -212,9 +207,7 @@ def test_pauth005_wrong_user_approval_denied(tmp_path: Path) -> None:
     except ValueError as exc:
         assert str(exc) == "actor_not_member"
 
-    patches = store.list_integration_patches(
-        tenant_id=tenant_a.id, integration_run_id=run.id
-    )
+    patches = store.list_integration_patches(tenant_id=tenant_a.id, integration_run_id=run.id)
     assert all(p.status != "APPLIED" for p in patches)
     assert not _workspace_feat_exists(tmp_path, run.id)
 
@@ -230,12 +223,8 @@ def test_pauth005_wrong_user_approval_denied(tmp_path: Path) -> None:
 
 
 def test_pauth006_pv006_wrong_project_denied(tmp_path: Path) -> None:
-    settings, store, env, headers, user, tenant, plan, decision, run, project = (
-        _fixture(tmp_path)
-    )
-    other = store.create_project(
-        tenant_id=tenant.id, slug="other-proj", name="Other"
-    )
+    settings, store, env, headers, user, tenant, plan, decision, run, project = _fixture(tmp_path)
+    other = store.create_project(tenant_id=tenant.id, slug="other-proj", name="Other")
     # Retarget integration run to another project while keeping original Plan approval
     with store.db.connect() as conn:
         conn.execute(
@@ -259,9 +248,7 @@ def test_pauth006_pv006_wrong_project_denied(tmp_path: Path) -> None:
     assert body["error"] == "project_mismatch"
     assert all(
         p.status != "APPLIED"
-        for p in store.list_integration_patches(
-            tenant_id=tenant.id, integration_run_id=run.id
-        )
+        for p in store.list_integration_patches(tenant_id=tenant.id, integration_run_id=run.id)
     )
     assert not _workspace_feat_exists(tmp_path, run.id)
     audits = store.list_audit_logs(tenant_id=tenant.id, limit=100)
@@ -276,9 +263,7 @@ def test_pauth006_pv006_wrong_project_denied(tmp_path: Path) -> None:
 
 
 def test_pauth007_pv005_wrong_repository_denied(tmp_path: Path) -> None:
-    settings, store, env, headers, user, tenant, plan, decision, run, project = (
-        _fixture(tmp_path)
-    )
+    settings, store, env, headers, user, tenant, plan, decision, run, project = _fixture(tmp_path)
     # Bind a second repo under the same project, then retarget the run to an unbound name
     with store.db.connect() as conn:
         conn.execute(
@@ -301,9 +286,7 @@ def test_pauth007_pv005_wrong_repository_denied(tmp_path: Path) -> None:
 
     assert all(
         p.status != "APPLIED"
-        for p in store.list_integration_patches(
-            tenant_id=tenant.id, integration_run_id=run.id
-        )
+        for p in store.list_integration_patches(tenant_id=tenant.id, integration_run_id=run.id)
     )
     assert not _workspace_feat_exists(tmp_path, run.id)
     audits = store.list_audit_logs(tenant_id=tenant.id, limit=100)
@@ -315,12 +298,8 @@ def test_pauth007_pv005_wrong_repository_denied(tmp_path: Path) -> None:
 
 
 def test_pauth007b_repository_bound_to_other_project(tmp_path: Path) -> None:
-    settings, store, env, headers, user, tenant, plan, decision, run, project = (
-        _fixture(tmp_path)
-    )
-    other = store.create_project(
-        tenant_id=tenant.id, slug="repo-home", name="Repo Home"
-    )
+    settings, store, env, headers, user, tenant, plan, decision, run, project = _fixture(tmp_path)
+    other = store.create_project(tenant_id=tenant.id, slug="repo-home", name="Repo Home")
     _bind(
         store,
         tenant.id,
@@ -349,9 +328,7 @@ def test_pauth007b_repository_bound_to_other_project(tmp_path: Path) -> None:
 
     assert all(
         p.status != "APPLIED"
-        for p in store.list_integration_patches(
-            tenant_id=tenant.id, integration_run_id=run.id
-        )
+        for p in store.list_integration_patches(tenant_id=tenant.id, integration_run_id=run.id)
     )
 
 
@@ -359,9 +336,7 @@ def test_pauth007b_repository_bound_to_other_project(tmp_path: Path) -> None:
 
 
 def test_dpr007_deliver_wrong_repository(tmp_path: Path) -> None:
-    settings, store, env, headers, user, tenant, plan, decision, run, project = (
-        _fixture(tmp_path)
-    )
+    settings, store, env, headers, user, tenant, plan, decision, run, project = _fixture(tmp_path)
     applied = apply_integration_patches(
         store,
         tenant_id=tenant.id,
@@ -395,9 +370,7 @@ def test_dpr007_deliver_wrong_repository(tmp_path: Path) -> None:
 
 
 def test_dpr008_deliver_wrong_project(tmp_path: Path) -> None:
-    settings, store, env, headers, user, tenant, plan, decision, run, project = (
-        _fixture(tmp_path)
-    )
+    settings, store, env, headers, user, tenant, plan, decision, run, project = _fixture(tmp_path)
     applied = apply_integration_patches(
         store,
         tenant_id=tenant.id,
@@ -433,9 +406,7 @@ def test_dpr008_deliver_wrong_project(tmp_path: Path) -> None:
 
 def test_http_body_cannot_retarget_repository(tmp_path: Path) -> None:
     """Request body repository must not change Apply target (run row is source of truth)."""
-    settings, store, env, headers, user, tenant, plan, decision, run, project = (
-        _fixture(tmp_path)
-    )
+    settings, store, env, headers, user, tenant, plan, decision, run, project = _fixture(tmp_path)
     resp = handle_platform_request(
         method="POST",
         path=f"/api/integrations/{run.id}/apply",

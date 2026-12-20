@@ -170,9 +170,7 @@ def test_symlink_inside_repo_is_allowed(tmp_path: Path) -> None:
     except OSError as exc:
         pytest.skip(f"symlink unsupported: {exc}")
     assert assert_path_within_repo(repo, "src/alias.py") == target.resolve()
-    assert validate_changed_paths(["src/alias.py"], BotConfig(), repo_dir=repo) == [
-        "src/alias.py"
-    ]
+    assert validate_changed_paths(["src/alias.py"], BotConfig(), repo_dir=repo) == ["src/alias.py"]
 
 
 def test_hardlink_is_rejected(tmp_path: Path) -> None:

@@ -33,8 +33,7 @@ index 0000000..1111111
 def _boot(tmp: Path):
     (tmp / ".github").mkdir(exist_ok=True)
     (tmp / ".github" / "issue-fix-bot.fleet.yml").write_text(
-        "require_allowlist: false\nqueue_enabled: true\n"
-        "queue_directory: .issue-fix-bot/queue\n",
+        "require_allowlist: false\nqueue_enabled: true\nqueue_directory: .issue-fix-bot/queue\n",
         encoding="utf-8",
     )
     env = {
@@ -57,9 +56,7 @@ def _auth(settings, store, *, login: str, uid: int):
     tenant = store.primary_tenant_for_user(user.id)
     assert tenant is not None
     session = store.create_session(user_id=user.id, tenant_id=tenant.id)
-    cookie = build_set_cookie(
-        settings=settings, session_id=session.id, max_age_seconds=3600
-    )
+    cookie = build_set_cookie(settings=settings, session_id=session.id, max_age_seconds=3600)
     return {"Cookie": cookie.split(";", 1)[0]}, user, tenant
 
 
@@ -112,9 +109,7 @@ def _chain(tmp: Path):
         project_id=project.id,
         title="Auth change",
         goal="authentication",
-        tasks=[
-            {"title": "t", "affected_paths": ["feat.txt"], "suggested_role": "coder"}
-        ],
+        tasks=[{"title": "t", "affected_paths": ["feat.txt"], "suggested_role": "coder"}],
         created_by=user.id,
     )
     assert decision is not None
@@ -183,9 +178,7 @@ def _feat(tmp: Path, run_id: str) -> bool:
 def _no_applied(store, tenant_id: int, run_id: str) -> None:
     assert all(
         p.status != "APPLIED"
-        for p in store.list_integration_patches(
-            tenant_id=tenant_id, integration_run_id=run_id
-        )
+        for p in store.list_integration_patches(tenant_id=tenant_id, integration_run_id=run_id)
     )
 
 
@@ -217,9 +210,7 @@ def test_b21_pauth006_pv006_project_mismatch(tmp_path: Path) -> None:
     settings, store, env, headers, user, tenant, plan, run, project = _chain(tmp_path)
     other = store.create_project(tenant_id=tenant.id, slug="xproj", name="X")
     with store.db.connect() as conn:
-        conn.execute(
-            "UPDATE integration_runs SET project_id=? WHERE id=?", (other.id, run.id)
-        )
+        conn.execute("UPDATE integration_runs SET project_id=? WHERE id=?", (other.id, run.id))
         conn.commit()
     resp = handle_platform_request(
         method="POST",
@@ -310,9 +301,7 @@ def test_b21_dpr008_wrong_project_after_apply(tmp_path: Path) -> None:
     assert ok.applied
     other = store.create_project(tenant_id=tenant.id, slug="drift", name="Drift")
     with store.db.connect() as conn:
-        conn.execute(
-            "UPDATE integration_runs SET project_id=? WHERE id=?", (other.id, run.id)
-        )
+        conn.execute("UPDATE integration_runs SET project_id=? WHERE id=?", (other.id, run.id))
         conn.commit()
     try:
         create_draft_delivery(

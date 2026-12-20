@@ -153,9 +153,7 @@ def create_and_enqueue_run(
     for case in cases:
         if case is None:
             continue
-        vstore.create_case_run(
-            tenant_id=tenant_id, run_id=run.id, case_id=case.id, status="QUEUED"
-        )
+        vstore.create_case_run(tenant_id=tenant_id, run_id=run.id, case_id=case.id, status="QUEUED")
 
     if sync:
         return execute_validation_run(
@@ -177,9 +175,7 @@ def create_and_enqueue_run(
         reason=f"validation run {run.id}",
     )
     queue.save(job)
-    updated = vstore.update_run(
-        tenant_id=tenant_id, run_id=run.id, queue_job_id=job.id
-    )
+    updated = vstore.update_run(tenant_id=tenant_id, run_id=run.id, queue_job_id=job.id)
     return updated or run
 
 

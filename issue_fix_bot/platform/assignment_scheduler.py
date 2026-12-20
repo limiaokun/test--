@@ -60,9 +60,7 @@ def normalize_capability(name: str) -> str:
     return (name or "").strip().lower()
 
 
-def agent_satisfies_capabilities(
-    agent_caps: list[str], required: list[str]
-) -> bool:
+def agent_satisfies_capabilities(agent_caps: list[str], required: list[str]) -> bool:
     if not required:
         return True
     have = {normalize_capability(c) for c in agent_caps if c}
@@ -157,12 +155,8 @@ def select_agent_for_assignment(
         )
 
     if not pool:
-        return SelectionDecision(
-            selected=None, reason="no_candidate_agents", rejected=rejected
-        )
-    return SelectionDecision(
-        selected=None, reason="no_eligible_agent", rejected=rejected
-    )
+        return SelectionDecision(selected=None, reason="no_candidate_agents", rejected=rejected)
+    return SelectionDecision(selected=None, reason="no_eligible_agent", rejected=rejected)
 
 
 def _deps_satisfied(
@@ -189,9 +183,7 @@ def complete_assignment_from_execution(
     tick: bool = True,
 ) -> OrchestrationAssignmentRow | None:
     """Idempotent terminal callback. Wins once; no double release / double tick."""
-    execution = store.get_agent_execution(
-        tenant_id=tenant_id, execution_id=execution_id
-    )
+    execution = store.get_agent_execution(tenant_id=tenant_id, execution_id=execution_id)
     if execution is None or not execution.assignment_id:
         return None
     assignment = store.get_orchestration_assignment(
@@ -226,16 +218,12 @@ def complete_assignment_from_execution(
         failure_reason=failure,
         completion_execution_id=execution.id,
         completed_at=now if new_status in TERMINAL else None,
-        retry_count=(
-            assignment.retry_count + 1 if new_status == "RETRY_PENDING" else None
-        ),
+        retry_count=(assignment.retry_count + 1 if new_status == "RETRY_PENDING" else None),
         clear_failure_reason=new_status == "SUCCEEDED",
     )
     if updated is None:
         # Lost race — already terminal or moved
-        return store.get_orchestration_assignment(
-            tenant_id=tenant_id, assignment_id=assignment.id
-        )
+        return store.get_orchestration_assignment(tenant_id=tenant_id, assignment_id=assignment.id)
 
     # Release concurrency once (flag race-safe via expected_concurrency_released=0)
     if updated.concurrency_released == 0 and updated.agent_instance_id:
@@ -287,16 +275,14 @@ def complete_assignment_from_execution(
         },
     )
 
-    if tick and updated.status == "SUCCEEDED" and repo_root is not None:
-        scheduler_tick(
-            store,
-            tenant_id=tenant_id,
-            run_id=updated.run_id,
-            repo_root=repo_root,
-            created_by=actor_user_id,
-            env=env,
-        )
-    elif tick and updated.status == "RETRY_PENDING" and repo_root is not None:
+    if (
+        tick
+        and updated.status == "SUCCEEDED"
+        and repo_root is not None
+        or tick
+        and updated.status == "RETRY_PENDING"
+        and repo_root is not None
+    ):
         scheduler_tick(
             store,
             tenant_id=tenant_id,
@@ -324,9 +310,7 @@ def mark_assignment_started_on_claim(
     )
     if updated is None:
         # Already RUNNING or not QUEUED — idempotent read
-        return store.get_orchestration_assignment(
-            tenant_id=tenant_id, assignment_id=assignment_id
-        )
+        return store.get_orchestration_assignment(tenant_id=tenant_id, assignment_id=assignment_id)
     record_audit(
         store,
         tenant_id=tenant_id,
@@ -364,9 +348,7 @@ def cancel_assignment(
         completed_at=now,
     )
     if updated is None:
-        return store.get_orchestration_assignment(
-            tenant_id=tenant_id, assignment_id=assignment_id
-        )
+        return store.get_orchestration_assignment(tenant_id=tenant_id, assignment_id=assignment_id)
     if updated.concurrency_released == 0 and updated.agent_instance_id:
         flagged = store.update_orchestration_assignment_status(
             tenant_id=tenant_id,
@@ -404,15 +386,11 @@ def dispatch_assignment(
 ) -> DispatchResult:
     """READY/RETRY_PENDING → QUEUED (DB) → acquire slot → Policy+enqueue."""
     if assignment.status not in DISPATCHABLE:
-        return DispatchResult(
-            assignment=assignment, ok=False, error="not_dispatchable"
-        )
+        return DispatchResult(assignment=assignment, ok=False, error="not_dispatchable")
     if assignment.status == "CANCELLED":
         return DispatchResult(assignment=assignment, ok=False, error="cancelled")
 
-    decision = select_agent_for_assignment(
-        store, tenant_id=tenant_id, assignment=assignment
-    )
+    decision = select_agent_for_assignment(store, tenant_id=tenant_id, assignment=assignment)
     if decision.selected is None:
         store.append_orchestration_event(
             tenant_id=tenant_id,
@@ -436,9 +414,7 @@ def dispatch_assignment(
             resource_id=assignment.id,
             detail={"reason": decision.reason, "rejected": decision.rejected},
         )
-        return DispatchResult(
-            assignment=assignment, ok=False, error=decision.reason
-        )
+        return DispatchResult(assignment=assignment, ok=False, error=decision.reason)
 
     agent = decision.selected
     # New attempt on retry; reuse only when still READY with an unfinished attempt.
@@ -459,13 +435,9 @@ def dispatch_assignment(
         concurrency_released=0,
     )
     if claimed is None:
-        return DispatchResult(
-            assignment=assignment, ok=False, error="dispatch_race_lost"
-        )
+        return DispatchResult(assignment=assignment, ok=False, error="dispatch_race_lost")
 
-    slot = store.acquire_agent_assignment_slot(
-        tenant_id=tenant_id, instance_id=agent.id
-    )
+    slot = store.acquire_agent_assignment_slot(tenant_id=tenant_id, instance_id=agent.id)
     if slot is None:
         # Roll back QUEUED → READY/RETRY and audit
         store.update_orchestration_assignment_status(
@@ -475,12 +447,10 @@ def dispatch_assignment(
             expected_status="QUEUED",
             failure_reason="concurrency_limit",
         )
-        return DispatchResult(
-            assignment=assignment, ok=False, error="concurrency_limit"
-        )
+        return DispatchResult(assignment=assignment, ok=False, error="concurrency_limit")
 
-    from issue_fix_bot.platform.runtime_adapter import execute_agent_instance
     from issue_fix_bot.platform.execution_policy import ExecutionPolicyDenied
+    from issue_fix_bot.platform.runtime_adapter import execute_agent_instance
 
     try:
         # Re-bind agent if selection differs (bound agent is usual path)
@@ -623,15 +593,9 @@ def scheduler_tick(
     if run.status != "RUNNING":
         return []
 
-    assignments = store.list_orchestration_assignments(
-        tenant_id=tenant_id, run_id=run_id
-    )
+    assignments = store.list_orchestration_assignments(tenant_id=tenant_id, run_id=run_id)
     by_task = {a.plan_task_id: a for a in assignments if a.plan_task_id}
-    ready = [
-        a
-        for a in assignments
-        if a.status in DISPATCHABLE and a.agent_instance_id
-    ]
+    ready = [a for a in assignments if a.status in DISPATCHABLE and a.agent_instance_id]
     # Priority desc, then created_at asc, then id (deterministic; no aging)
     ready.sort(key=lambda a: (-int(a.priority or 0), a.created_at, a.id))
 

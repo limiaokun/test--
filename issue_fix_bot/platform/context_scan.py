@@ -155,9 +155,7 @@ def scan_local_tree(
             modules.append(parts[0])
         if path.name.lower().startswith("readme") and not readme_text:
             try:
-                readme_text = path.read_text(encoding="utf-8", errors="ignore")[
-                    :_MAX_README_CHARS
-                ]
+                readme_text = path.read_text(encoding="utf-8", errors="ignore")[:_MAX_README_CHARS]
                 sources.append(
                     {
                         "kind": "readme",
@@ -174,9 +172,7 @@ def scan_local_tree(
             sources.append({"kind": "manifest", "path": name})
             _enrich_frameworks(package, name, candidate)
 
-    package["tech_stack"]["languages"] = [
-        lang for lang, _ in lang_counter.most_common(8)
-    ]
+    package["tech_stack"]["languages"] = [lang for lang, _ in lang_counter.most_common(8)]
     package["structure"]["root_dirs"] = sorted(root_dirs)[:40]
     package["structure"]["modules"] = modules[:40]
     package["structure"]["file_count"] = file_count

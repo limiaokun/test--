@@ -59,30 +59,22 @@ def test_insecure_session_secret_blocks_non_local(tmp_path: Path) -> None:
         ISSUE_FIX_BOT_PUBLIC_BASE_URL="https://bot.example.com",
         ISSUE_FIX_BOT_SESSION_SECRET="dev-insecure-session-secret",
     )
-    status = collect_setup_status(
-        settings=settings, store=store, env=env, check_redis=False
-    )
+    status = collect_setup_status(settings=settings, store=store, env=env, check_redis=False)
     assert status.ready is False
     secret = next(c for c in status.checks if c.id == "session_secret")
     assert secret.ok is False and secret.level == "error"
 
 
 def test_bootstrap_admin_allowlist(tmp_path: Path) -> None:
-    settings, store, env = _settings(
-        tmp_path, ISSUE_FIX_BOT_BOOTSTRAP_ADMIN_LOGINS="alice,bob"
-    )
+    settings, store, env = _settings(tmp_path, ISSUE_FIX_BOT_BOOTSTRAP_ADMIN_LOGINS="alice,bob")
     try:
-        assert_oauth_login_allowed(
-            store, github_login="eve", github_id=99, env=env
-        )
+        assert_oauth_login_allowed(store, github_login="eve", github_id=99, env=env)
         raise AssertionError("expected BootstrapDenied")
     except BootstrapDenied as denied:
         assert denied.code == "bootstrap_admin_required"
 
     assert_oauth_login_allowed(store, github_login="Alice", github_id=1, env=env)
-    store.upsert_user_from_github(
-        {"id": 1, "login": "alice", "name": None, "avatar_url": None}
-    )
+    store.upsert_user_from_github({"id": 1, "login": "alice", "name": None, "avatar_url": None})
     assert store.count_users() == 1
 
     # Existing user always allowed
@@ -91,9 +83,7 @@ def test_bootstrap_admin_allowlist(tmp_path: Path) -> None:
     # New signup blocked when allow_signups=0
     env2 = {**env, "ISSUE_FIX_BOT_ALLOW_SIGNUPS": "0"}
     try:
-        assert_oauth_login_allowed(
-            store, github_login="carol", github_id=3, env=env2
-        )
+        assert_oauth_login_allowed(store, github_login="carol", github_id=3, env=env2)
         raise AssertionError("expected signups_disabled")
     except BootstrapDenied as denied:
         assert denied.code == "signups_disabled"

@@ -203,9 +203,7 @@ class B3Repository:
                 ),
             )
             conn.commit()
-            row = conn.execute(
-                "SELECT * FROM tool_operations WHERE id = ?", (op_id,)
-            ).fetchone()
+            row = conn.execute("SELECT * FROM tool_operations WHERE id = ?", (op_id,)).fetchone()
         assert row is not None
         return _tool_op_from_row(row)
 
@@ -325,9 +323,7 @@ class B3Repository:
                 ),
             )
             conn.commit()
-            row = conn.execute(
-                "SELECT * FROM apply_operations WHERE id = ?", (op_id,)
-            ).fetchone()
+            row = conn.execute("SELECT * FROM apply_operations WHERE id = ?", (op_id,)).fetchone()
         assert row is not None
         return _apply_from_row(row)
 
@@ -451,9 +447,7 @@ class B3Repository:
 
     def get_dispatcher_singleton(self) -> DispatcherSingletonRow:
         with self.db.connect() as conn:
-            row = conn.execute(
-                "SELECT * FROM dispatcher_singleton WHERE id = 'default'"
-            ).fetchone()
+            row = conn.execute("SELECT * FROM dispatcher_singleton WHERE id = 'default'").fetchone()
         assert row is not None
         return _dispatcher_from_row(row)
 
@@ -469,17 +463,13 @@ class B3Repository:
                 (owner, lease_until, now),
             )
             conn.commit()
-            row = conn.execute(
-                "SELECT * FROM dispatcher_singleton WHERE id = 'default'"
-            ).fetchone()
+            row = conn.execute("SELECT * FROM dispatcher_singleton WHERE id = 'default'").fetchone()
         assert row is not None
         return _dispatcher_from_row(row)
 
     def schema_table_names(self) -> set[str]:
         with self.db.connect() as conn:
-            rows = conn.execute(
-                "SELECT name FROM sqlite_master WHERE type='table'"
-            ).fetchall()
+            rows = conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
         return {str(r[0]) for r in rows}
 
     def table_info(self, table: str) -> list[dict[str, Any]]:

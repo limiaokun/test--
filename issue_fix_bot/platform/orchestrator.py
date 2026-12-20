@@ -148,9 +148,7 @@ def build_team_plan(
 
     groups: dict[int, list[str]] = {}
     for m in members:
-        groups.setdefault(int(m["parallel_group"]), []).append(
-            m["plan_task_id"] or m["title"]
-        )
+        groups.setdefault(int(m["parallel_group"]), []).append(m["plan_task_id"] or m["title"])
 
     return {
         "plan_id": plan.id,
@@ -158,9 +156,7 @@ def build_team_plan(
         "risk_level": plan.risk_level,
         "policy_decision": plan.policy_decision,
         "members": members,
-        "parallel_groups": [
-            {"group": g, "items": items} for g, items in sorted(groups.items())
-        ],
+        "parallel_groups": [{"group": g, "items": items} for g, items in sorted(groups.items())],
         "limits": {
             "max_agents": max_agents,
             "max_replans": DEFAULT_MAX_REPLANS,

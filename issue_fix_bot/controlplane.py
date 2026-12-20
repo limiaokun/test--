@@ -362,11 +362,7 @@ class ControlPlaneHandler(BaseHTTPRequestHandler):
         if not self._is_platform_path(parsed.path):
             return False
         length = int(self.headers.get("Content-Length") or "0")
-        body = (
-            self.rfile.read(length)
-            if length > 0 and method in {"POST", "PUT", "PATCH"}
-            else b""
-        )
+        body = self.rfile.read(length) if length > 0 and method in {"POST", "PUT", "PATCH"} else b""
         response = handle_platform_request(
             method=method,
             path=remainder_with_query,
@@ -568,9 +564,7 @@ class ControlPlaneHandler(BaseHTTPRequestHandler):
         )
         tenant_title = (
             "<h1>issue-fix-bot "
-            "<span style='color:#8b9aab'>/ "
-            + html.escape(tenant_id)
-            + "</span></h1>"
+            "<span style='color:#8b9aab'>/ " + html.escape(tenant_id) + "</span></h1>"
         )
         page = page.replace("<h1>issue-fix-bot</h1>", tenant_title)
         self._send(200, page.encode("utf-8"), "text/html; charset=utf-8")

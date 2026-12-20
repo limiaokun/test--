@@ -83,9 +83,7 @@ def _assert_delivery_op(
     delivery_id: str | None = None,
     audit: bool = True,
 ) -> ExecutionPolicyVerdict:
-    action_prefix = (
-        "patch.apply" if operation == "patch_apply" else "delivery.publish"
-    )
+    action_prefix = "patch.apply" if operation == "patch_apply" else "delivery.publish"
     try:
         _assert_actor_and_target_isolation(
             store,
@@ -181,9 +179,7 @@ def _assert_actor_and_target_isolation(
 
     run = None
     if integration_run_id:
-        run = store.get_integration_run(
-            tenant_id=tenant_id, run_id=integration_run_id
-        )
+        run = store.get_integration_run(tenant_id=tenant_id, run_id=integration_run_id)
         if run is None:
             _deny(
                 error_code="integration_not_found",
@@ -219,24 +215,26 @@ def _assert_actor_and_target_isolation(
             )
 
     target_repo = (repository or (run.repository if run else None) or "").strip() or None
-    if run is not None and repository and run.repository:
-        if repository.strip() != run.repository.strip():
-            _deny(
-                error_code="repository_mismatch",
-                reason="请求仓库与 Integration Run 仓库不一致（禁止参数改写目标）",
-                plan_id=plan.id if plan else plan_id,
-                source=source,
-                detail={
-                    "requested_repository": repository,
-                    "run_repository": run.repository,
-                    "integration_run_id": run.id,
-                },
-            )
+    if (
+        run is not None
+        and repository
+        and run.repository
+        and repository.strip() != run.repository.strip()
+    ):
+        _deny(
+            error_code="repository_mismatch",
+            reason="请求仓库与 Integration Run 仓库不一致（禁止参数改写目标）",
+            plan_id=plan.id if plan else plan_id,
+            source=source,
+            detail={
+                "requested_repository": repository,
+                "run_repository": run.repository,
+                "integration_run_id": run.id,
+            },
+        )
 
     if target_repo:
-        binding = store.get_repository_binding(
-            tenant_id=tenant_id, full_name=target_repo
-        )
+        binding = store.get_repository_binding(tenant_id=tenant_id, full_name=target_repo)
         if binding is None or not binding.enabled:
             _deny(
                 error_code="repository_mismatch",

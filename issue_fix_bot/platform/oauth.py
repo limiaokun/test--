@@ -7,7 +7,8 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 from issue_fix_bot.platform.config import PlatformSettings
 
@@ -24,7 +25,7 @@ def _urlopen_with_retries(req: urllib.request.Request, *, timeout: float = _HTTP
     for attempt in range(1, _HTTP_RETRIES + 1):
         try:
             return urllib.request.urlopen(req, timeout=timeout)
-        except (TimeoutError, socket.timeout, urllib.error.URLError, ConnectionError) as exc:
+        except (TimeoutError, urllib.error.URLError, ConnectionError) as exc:
             last = exc
             if attempt >= _HTTP_RETRIES:
                 break
@@ -128,12 +129,8 @@ def safe_oauth_error(exc: BaseException) -> str:
 
 def oauth_error_html(*, title: str, detail: str, retry_href: str = "/login") -> bytes:
     """Human-readable OAuth failure page (avoid raw JSON in browser)."""
-    safe_title = (
-        title.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-    )
-    safe_detail = (
-        detail.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-    )
+    safe_title = title.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    safe_detail = detail.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
     html = f"""<!doctype html>
 <html lang="zh-CN">
 <head>
@@ -156,7 +153,8 @@ def oauth_error_html(*, title: str, detail: str, retry_href: str = "/login") -> 
   <div class="card">
     <h1>{safe_title}</h1>
     <p>{safe_detail}</p>
-    <p>若服务器访问 <code>github.com</code> 不稳定，可稍后重试；<code>api.github.com</code> 可达但 token 交换仍走 github.com。</p>
+    <p>若服务器访问 <code>github.com</code> 不稳定，可稍后重试；
+      <code>api.github.com</code> 可达但 token 交换仍走 github.com。</p>
     <a class="btn" href="{retry_href}">返回登录重试</a>
   </div>
 </body>

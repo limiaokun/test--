@@ -12,8 +12,8 @@ from dotenv import load_dotenv
 
 load_dotenv(override=True)
 
-from issue_fix_bot.platform.bootstrap import create_platform
-from issue_fix_bot.platform.session import build_set_cookie
+from issue_fix_bot.platform.bootstrap import create_platform  # noqa: E402
+from issue_fix_bot.platform.session import build_set_cookie  # noqa: E402
 
 BASE = "http://127.0.0.1:8788"
 ROOT = Path(__file__).resolve().parents[1]
@@ -35,9 +35,9 @@ def _session_cookie() -> tuple[object, str] | tuple[None, str]:
     if tenant is None:
         return None, "FAIL no tenant"
     session = store.create_session(user_id=user_id, tenant_id=tenant.id)
-    cookie = build_set_cookie(
-        settings=settings, session_id=session.id, max_age_seconds=3600
-    ).split(";", 1)[0]
+    cookie = build_set_cookie(settings=settings, session_id=session.id, max_age_seconds=3600).split(
+        ";", 1
+    )[0]
     return cookie, ""
 
 
@@ -48,9 +48,7 @@ def _requester(cookie: str):
         if body is not None:
             data = json.dumps(body).encode("utf-8")
             headers["Content-Type"] = "application/json"
-        request = urllib.request.Request(
-            BASE + path, data=data, headers=headers, method=method
-        )
+        request = urllib.request.Request(BASE + path, data=data, headers=headers, method=method)
         try:
             with urllib.request.urlopen(request, timeout=20) as resp:
                 raw = resp.read().decode("utf-8")
@@ -82,7 +80,8 @@ def run_basic(req) -> list[tuple[str, bool, str]]:
         (
             "overview",
             ok,
-            f"status={code} repos={overview.get('repositories') if isinstance(overview, dict) else None}",
+            f"status={code} repos="
+            f"{overview.get('repositories') if isinstance(overview, dict) else None}",
         )
     )
 
@@ -92,7 +91,8 @@ def run_basic(req) -> list[tuple[str, bool, str]]:
         (
             "costs",
             ok,
-            f"today={None if not c else c.get('today_usd')} limit={None if not c else c.get('daily_cost_limit')}",
+            f"today={None if not c else c.get('today_usd')} "
+            f"limit={None if not c else c.get('daily_cost_limit')}",
         )
     )
 
@@ -109,9 +109,7 @@ def run_basic(req) -> list[tuple[str, bool, str]]:
     entries = logs.get("logs") if isinstance(logs, dict) else None
     ok = code == 200 and isinstance(entries, list) and len(entries) >= 1
     actions = [e.get("action") for e in (entries or [])[:8]]
-    actors = sorted(
-        {e.get("actor_login") for e in (entries or []) if e.get("actor_login")}
-    )
+    actors = sorted({e.get("actor_login") for e in (entries or []) if e.get("actor_login")})
     checks.append(
         (
             "audit-logs",
@@ -126,7 +124,8 @@ def run_basic(req) -> list[tuple[str, bool, str]]:
         (
             "status",
             code == 200,
-            f"status={code} worker={None if not isinstance(worker, dict) else worker.get('status')}",
+            f"status={code} worker="
+            f"{None if not isinstance(worker, dict) else worker.get('status')}",
         )
     )
     return checks
@@ -152,7 +151,8 @@ def run_reliability(req) -> list[tuple[str, bool, str]]:
             (
                 "status.sandbox",
                 isinstance(sb, dict) and "active_leases" in sb,
-                f"active_leases={sb.get('active_leases') if isinstance(sb, dict) else None} docker={sb.get('docker_available') if isinstance(sb, dict) else None}",
+                f"active_leases={sb.get('active_leases') if isinstance(sb, dict) else None} "
+                f"docker={sb.get('docker_available') if isinstance(sb, dict) else None}",
             )
         )
         checks.append(
@@ -207,7 +207,8 @@ def run_reliability(req) -> list[tuple[str, bool, str]]:
         (
             "tasks.list+recovery",
             ok_list and has_recovery,
-            f"count={0 if task_list is None else len(task_list)} recovery_keys={list((sample.get('recovery') or {}).keys())}",
+            f"count={0 if task_list is None else len(task_list)} "
+            f"recovery_keys={list((sample.get('recovery') or {}).keys())}",
         )
     )
     return checks
@@ -248,13 +249,9 @@ def main(argv: list[str] | None = None) -> int:
     failed = 0
     if args.all:
         failed += _print_checks("=== acceptance (no CDP) ===", run_basic(req))
-        failed += _print_checks(
-            "=== acceptance reliability APIs ===", run_reliability(req)
-        )
+        failed += _print_checks("=== acceptance reliability APIs ===", run_reliability(req))
     elif args.reliability:
-        failed += _print_checks(
-            "=== acceptance reliability APIs ===", run_reliability(req)
-        )
+        failed += _print_checks("=== acceptance reliability APIs ===", run_reliability(req))
     else:
         failed += _print_checks("=== acceptance (no CDP) ===", run_basic(req))
     return 0 if failed == 0 else 1

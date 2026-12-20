@@ -318,14 +318,9 @@ class GitHubClient:
             )
         return out
 
-    def download_artifact_zip(
-        self, repo: Repository, artifact_id: int, dest_path: Path
-    ) -> Path:
+    def download_artifact_zip(self, repo: Repository, artifact_id: int, dest_path: Path) -> Path:
         owner, name = repo.full_name.split("/", 1)
-        url = (
-            f"https://api.github.com/repos/{owner}/{name}/actions/artifacts/"
-            f"{artifact_id}/zip"
-        )
+        url = f"https://api.github.com/repos/{owner}/{name}/actions/artifacts/{artifact_id}/zip"
         request = urllib.request.Request(
             url,
             headers={

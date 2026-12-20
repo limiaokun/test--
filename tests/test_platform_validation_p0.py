@@ -24,9 +24,7 @@ def _write_fleet(tmp_path: Path) -> None:
     github = tmp_path / ".github"
     github.mkdir(exist_ok=True)
     (github / "issue-fix-bot.fleet.yml").write_text(
-        "require_allowlist: false\n"
-        "queue_enabled: true\n"
-        "queue_directory: .issue-fix-bot/queue\n",
+        "require_allowlist: false\nqueue_enabled: true\nqueue_directory: .issue-fix-bot/queue\n",
         encoding="utf-8",
     )
 
@@ -53,9 +51,7 @@ def _auth(settings, store):
     tenant = store.primary_tenant_for_user(user.id)
     assert tenant is not None
     session = store.create_session(user_id=user.id, tenant_id=tenant.id)
-    cookie = build_set_cookie(
-        settings=settings, session_id=session.id, max_age_seconds=3600
-    )
+    cookie = build_set_cookie(settings=settings, session_id=session.id, max_age_seconds=3600)
     return {"Cookie": cookie.split(";", 1)[0]}, user, tenant
 
 
@@ -192,9 +188,7 @@ def test_overview_registers_smoke_and_sync_run_passes(tmp_path: Path) -> None:
         repo_root=tmp_path,
     )
     assert overview2 is not None
-    smoke2 = next(
-        m for m in json.loads(overview2.body)["modules"] if m["key"] == "smoke"
-    )
+    smoke2 = next(m for m in json.loads(overview2.body)["modules"] if m["key"] == "smoke")
     assert smoke2["status"] == "PASSED"
 
 
@@ -280,9 +274,7 @@ def test_cancel_running_case_does_not_pass(tmp_path: Path) -> None:
         if fresh and fresh.status == "RUNNING":
             break
         time.sleep(0.05)
-    cancelled = request_cancel(
-        store, tenant_id=tenant.id, run_id=run.id, repo_root=tmp_path
-    )
+    cancelled = request_cancel(store, tenant_id=tenant.id, run_id=run.id, repo_root=tmp_path)
     assert cancelled.cancel_requested is True
     # While still executing, must NOT pretend the whole run is finished CANCELLED
     # with a PASSED case — status may still be RUNNING until runner finishes.
@@ -406,9 +398,7 @@ def test_environment_unavailable_blocks(tmp_path: Path) -> None:
         method="POST",
         path=f"/api/validation/cases/{case.id}/runs",
         headers={**headers, "Content-Type": "application/json"},
-        body=json.dumps(
-            {"sync": True, "environment_id": local.id}
-        ).encode(),
+        body=json.dumps({"sync": True, "environment_id": local.id}).encode(),
         settings=settings,
         store=store,
         env=env,

@@ -79,9 +79,7 @@ def resolve_repository_for_instance(
     if instance.plan_id:
         plan = store.get_development_plan(tenant_id=tenant_id, plan_id=instance.plan_id)
         if plan is not None and plan.requirement_id:
-            req = store.get_requirement(
-                tenant_id=tenant_id, requirement_id=plan.requirement_id
-            )
+            req = store.get_requirement(tenant_id=tenant_id, requirement_id=plan.requirement_id)
             if req is not None and req.repository:
                 return req.repository
 
@@ -92,14 +90,10 @@ def resolve_repository_for_instance(
             project_id = plan.project_id
 
     if project_id is not None:
-        for repo in store.list_repositories_for_project(
-            tenant_id=tenant_id, project_id=project_id
-        ):
+        for repo in store.list_repositories_for_project(tenant_id=tenant_id, project_id=project_id):
             if repo.enabled:
                 return repo.full_name
-        for repo in store.list_repositories_for_project(
-            tenant_id=tenant_id, project_id=project_id
-        ):
+        for repo in store.list_repositories_for_project(tenant_id=tenant_id, project_id=project_id):
             return repo.full_name
 
     for repo in store.list_repositories(tenant_id):
@@ -251,9 +245,7 @@ def execute_agent_instance(
         # Allow unknown future statuses only if not RUNNING/CANCELLED
         pass
 
-    template = store.get_agent_template(
-        tenant_id=tenant_id, template_id=instance.template_id
-    )
+    template = store.get_agent_template(tenant_id=tenant_id, template_id=instance.template_id)
     role = template.role if template is not None else None
     version = store.get_agent_template_version(
         tenant_id=tenant_id, version_id=instance.template_version_id
@@ -394,9 +386,7 @@ def execute_agent_instance(
         "sandbox_workspace": sandbox.workspace_path,
         "sandbox_mode": sandbox.mode,
         "sandbox_base_commit": (
-            sandbox.hardening.get("base_commit")
-            if isinstance(sandbox.hardening, dict)
-            else None
+            sandbox.hardening.get("base_commit") if isinstance(sandbox.hardening, dict) else None
         ),
         "agent_execution_id": execution.id,
         "correlation_id": get_correlation_id() or new_correlation_id(),

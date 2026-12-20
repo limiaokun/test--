@@ -114,22 +114,16 @@ def _ready(
         attempt_generation=gen,
         workspace_key=workspace_key,
     )
-    claim = claim_attempt(
-        store.db, attempt_id=att.id, expected_generation=gen, worker_id="w1"
-    )
+    claim = claim_attempt(store.db, attempt_id=att.id, expected_generation=gen, worker_id="w1")
     assert claim.ok
     mark_attempt_running(store.db, attempt_id=att.id, expected_generation=gen)
     if arm:
-        set_tools_armed(
-            store.db, attempt_id=att.id, expected_generation=gen, armed=True
-        )
+        set_tools_armed(store.db, attempt_id=att.id, expected_generation=gen, armed=True)
     return att.id, gen, workspace_key
 
 
 def _good_evidence() -> dict:
-    return {
-        name: {"passed": True, "evidence": "ok"} for name in REQUIRED_CHECKS
-    }
+    return {name: {"passed": True, "evidence": "ok"} for name in REQUIRED_CHECKS}
 
 
 # ---------- QA-01 Permit atomicity ----------
@@ -143,9 +137,7 @@ def test_qa01_begin_immediate_in_dbutil() -> None:
 def test_qa01_acquire_rejects_disarmed_wrong_gen_not_running(tmp_path: Path) -> None:
     store = _store(tmp_path)
     tenant_id, execution_id = _seed(store)
-    aid, gen, ws = _ready(
-        store, tenant_id=tenant_id, execution_id=execution_id, arm=False
-    )
+    aid, gen, ws = _ready(store, tenant_id=tenant_id, execution_id=execution_id, arm=False)
     with pytest.raises(PermitError) as e1:
         acquire_permit(
             store.db,
@@ -171,9 +163,7 @@ def test_qa01_acquire_rejects_disarmed_wrong_gen_not_running(tmp_path: Path) -> 
         )
     assert e2.value.code == "generation_mismatch"
 
-    mark_attempt_terminal(
-        store.db, attempt_id=aid, expected_generation=gen, status="FAILED"
-    )
+    mark_attempt_terminal(store.db, attempt_id=aid, expected_generation=gen, status="FAILED")
     with pytest.raises(PermitError) as e3:
         acquire_permit(
             store.db,
@@ -190,9 +180,7 @@ def test_qa01_acquire_rejects_disarmed_wrong_gen_not_running(tmp_path: Path) -> 
 def test_qa01_acquire_failure_leaves_no_tool_op(tmp_path: Path) -> None:
     store = _store(tmp_path)
     tenant_id, execution_id = _seed(store)
-    aid, gen, ws = _ready(
-        store, tenant_id=tenant_id, execution_id=execution_id, arm=False
-    )
+    aid, gen, ws = _ready(store, tenant_id=tenant_id, execution_id=execution_id, arm=False)
     with pytest.raises(PermitError):
         acquire_permit(
             store.db,
@@ -228,7 +216,14 @@ def test_qa01_acquire_reclaim_linearizability(tmp_path: Path) -> None:
         outcomes: list[str] = []
         op_ids: list[str] = []
 
-        def do_acquire() -> None:
+        def do_acquire(
+            barrier: threading.Barrier = barrier,
+            aid: str = aid,
+            gen: int = gen,
+            ws: str = ws,
+            op_ids: list[str] = op_ids,
+            outcomes: list[str] = outcomes,
+        ) -> None:
             barrier.wait(timeout=15)
             local = PlatformDB(db_path)
             try:
@@ -246,7 +241,12 @@ def test_qa01_acquire_reclaim_linearizability(tmp_path: Path) -> None:
             except PermitError as e:
                 outcomes.append(f"acquire_fail:{e.code}")
 
-        def do_reclaim() -> None:
+        def do_reclaim(
+            barrier: threading.Barrier = barrier,
+            aid: str = aid,
+            gen: int = gen,
+            outcomes: list[str] = outcomes,
+        ) -> None:
             barrier.wait(timeout=15)
             local = PlatformDB(db_path)
             try:
@@ -311,9 +311,7 @@ def test_qa01_reclaim_then_old_worker_cannot_succeed(tmp_path: Path) -> None:
         requires_write=False,
         workspace_key=ws,
     )
-    att, ir, fenced = reclaim_attempt(
-        store.db, attempt_id=aid, expected_generation=gen
-    )
+    att, ir, fenced = reclaim_attempt(store.db, attempt_id=aid, expected_generation=gen)
     assert p.tool_op_id in fenced
     assert att.tools_armed is False
     assert ir.confirmed_stopped is False
@@ -405,9 +403,7 @@ def test_qa03_single_claim_counts_runtime_starts(tmp_path: Path) -> None:
     def worker(wid: str) -> None:
         barrier.wait(timeout=15)
         local = PlatformDB(db_path)
-        c = claim_attempt(
-            local, attempt_id=att.id, expected_generation=1, worker_id=wid
-        )
+        c = claim_attempt(local, attempt_id=att.id, expected_generation=1, worker_id=wid)
         claims.append(c.ok)
         try:
             assert_may_start_runtime(c)
@@ -424,9 +420,7 @@ def test_qa03_single_claim_counts_runtime_starts(tmp_path: Path) -> None:
     assert starts["n"] == 1
 
     # Already CLAIMED — no second runtime
-    c2 = claim_attempt(
-        store.db, attempt_id=att.id, expected_generation=1, worker_id="again"
-    )
+    c2 = claim_attempt(store.db, attempt_id=att.id, expected_generation=1, worker_id="again")
     assert c2.ok is False
     with pytest.raises(PermitError):
         assert_may_start_runtime(c2)
@@ -443,9 +437,7 @@ def test_qa04_artifact_triple_rejects(tmp_path: Path) -> None:
     assert validate_artifact_for_apply(store.db, triple=None).ok is False
     r = validate_artifact_for_apply(
         store.db,
-        triple=ArtifactTriple(
-            execution_id=execution_id, attempt_id=aid, attempt_generation=gen
-        ),
+        triple=ArtifactTriple(execution_id=execution_id, attempt_id=aid, attempt_generation=gen),
     )
     assert r.ok is False  # still RUNNING
     for i, bad_status in enumerate(("FAILED", "CANCELLED", "TIMED_OUT"), start=1):
@@ -477,14 +469,10 @@ def test_qa04_artifact_triple_rejects(tmp_path: Path) -> None:
         )
         assert rr.ok is False
 
-    mark_attempt_terminal(
-        store.db, attempt_id=aid, expected_generation=gen, status="SUCCEEDED"
-    )
+    mark_attempt_terminal(store.db, attempt_id=aid, expected_generation=gen, status="SUCCEEDED")
     ok = validate_artifact_for_apply(
         store.db,
-        triple=ArtifactTriple(
-            execution_id=execution_id, attempt_id=aid, attempt_generation=gen
-        ),
+        triple=ArtifactTriple(execution_id=execution_id, attempt_id=aid, attempt_generation=gen),
     )
     assert ok.ok is True
     stale = validate_artifact_for_apply(
@@ -615,36 +603,53 @@ def test_qa05_parallel_workspaces_and_dirty(tmp_path: Path) -> None:
         store, tenant_id=tenant_id, execution_id=execution_id, workspace_key="ws/p2", gen=2
     )
     p1 = acquire_permit(
-        store.db, attempt_id=a1, expected_generation=g1, worker_id="w1",
-        op_type="write", workspace_key=ws1,
+        store.db,
+        attempt_id=a1,
+        expected_generation=g1,
+        worker_id="w1",
+        op_type="write",
+        workspace_key=ws1,
     )
     p2 = acquire_permit(
-        store.db, attempt_id=a2, expected_generation=g2, worker_id="w2",
-        op_type="write", workspace_key=ws2,
+        store.db,
+        attempt_id=a2,
+        expected_generation=g2,
+        worker_id="w2",
+        op_type="write",
+        workspace_key=ws2,
     )
     assert p1.tool_op_id != p2.tool_op_id
 
     # same workspace two writers
     with pytest.raises(PermitError):
         acquire_permit(
-            store.db, attempt_id=a1, expected_generation=g1, worker_id="w9",
-            op_type="write", workspace_key=ws1,
+            store.db,
+            attempt_id=a1,
+            expected_generation=g1,
+            worker_id="w9",
+            op_type="write",
+            workspace_key=ws1,
         )
 
     release_tool_operation(
-        store.db, tool_op_id=p1.tool_op_id, expected_generation=g1,
-        worker_id="w1", final_status="FAILED",
+        store.db,
+        tool_op_id=p1.tool_op_id,
+        expected_generation=g1,
+        worker_id="w1",
+        final_status="FAILED",
     )
     ws_row = B3Repository(store.db).get_workspace(ws1)
     assert ws_row is not None and ws_row.status == "DIRTY"
     with pytest.raises(PermitError):
-        begin_workspace_apply(
-            store.db, workspace_key=ws1, tenant_id=tenant_id, owner="x"
-        )
+        begin_workspace_apply(store.db, workspace_key=ws1, tenant_id=tenant_id, owner="x")
     with pytest.raises(PermitError):
         acquire_permit(
-            store.db, attempt_id=a1, expected_generation=g1, worker_id="w1",
-            op_type="write", workspace_key=ws1,
+            store.db,
+            attempt_id=a1,
+            expected_generation=g1,
+            worker_id="w1",
+            op_type="write",
+            workspace_key=ws1,
         )
 
 
@@ -660,9 +665,7 @@ def test_qa05_lease_expiry_not_enough(tmp_path: Path) -> None:
         lease_until="2000-01-01T00:00:00Z",
     )
     with pytest.raises(PermitError):
-        begin_workspace_apply(
-            store.db, workspace_key="ws/qa", tenant_id=tenant_id, owner="new"
-        )
+        begin_workspace_apply(store.db, workspace_key="ws/qa", tenant_id=tenant_id, owner="new")
 
 
 # ---------- QA-06 partial apply crash ----------
@@ -705,19 +708,19 @@ def test_qa06_partial_apply_keeps_dirty_and_files(tmp_path: Path) -> None:
     assert files["f3"].read_text(encoding="utf-8") == "f3-orig"
 
     with pytest.raises(PermitError):
-        begin_workspace_apply(
-            store.db, workspace_key=ws, tenant_id=tenant_id, owner="again"
-        )
+        begin_workspace_apply(store.db, workspace_key=ws, tenant_id=tenant_id, owner="again")
     with pytest.raises(PermitError):
         acquire_permit(
-            store.db, attempt_id=aid, expected_generation=gen, worker_id="w1",
-            op_type="write", workspace_key=ws,
+            store.db,
+            attempt_id=aid,
+            expected_generation=gen,
+            worker_id="w1",
+            op_type="write",
+            workspace_key=ws,
         )
     # Silent WRITABLE forbidden without verified recover
     with pytest.raises(PermitError):
-        recover_workspace(
-            store.db, workspace_key=ws, recovery_notes="nope", verified=False
-        )
+        recover_workspace(store.db, workspace_key=ws, recovery_notes="nope", verified=False)
     recovered = recover_workspace(
         store.db, workspace_key=ws, recovery_notes="audited", verified=True
     )
@@ -730,9 +733,7 @@ def test_qa06_partial_apply_keeps_dirty_and_files(tmp_path: Path) -> None:
 def test_qa07_baseline_required_checks_and_arm(tmp_path: Path) -> None:
     store = _store(tmp_path)
     tenant_id, execution_id = _seed(store)
-    aid, gen, _ws = _ready(
-        store, tenant_id=tenant_id, execution_id=execution_id, arm=False
-    )
+    aid, gen, _ws = _ready(store, tenant_id=tenant_id, execution_id=execution_id, arm=False)
     for name in REQUIRED_CHECKS:
         assert name in {
             "non_root",
@@ -809,8 +810,8 @@ def test_qa08_tools_closed_and_no_docker_lifecycle() -> None:
         "containers.run",
         "docker.from_env",
         "APIClient(",
-        "subprocess.run([\"docker\"",
-        "subprocess.call([\"docker\"",
+        'subprocess.run(["docker"',
+        'subprocess.call(["docker"',
         "nerdctl",
     )
     for path in b3_root.glob("*.py"):
@@ -838,12 +839,8 @@ def test_qa09_dispatcher_fence_and_stale_owner(tmp_path: Path) -> None:
     until = iso_utc(utc_now())
     a = acquire_dispatcher_lease(store.db, owner="A", lease_until=until)
     with pytest.raises(PermitError):
-        acquire_dispatcher_lease(
-            store.db, owner="B", lease_until=until, steal_if_expired=False
-        )
-    ob = repo.insert_outbox(
-        idempotency_key="qa-k", delivery_id="d", execution_id=execution_id
-    )
+        acquire_dispatcher_lease(store.db, owner="B", lease_until=until, steal_if_expired=False)
+    ob = repo.insert_outbox(idempotency_key="qa-k", delivery_id="d", execution_id=execution_id)
     ok, _ = update_outbox_with_dispatcher_fence(
         store.db,
         OutboxStatusUpdate(
@@ -896,17 +893,13 @@ def test_qa09_late_claim_no_second_runtime(tmp_path: Path) -> None:
     att = B3Repository(store.db).create_execution_attempt(
         tenant_id=tenant_id, execution_id=execution_id, attempt_generation=1
     )
-    c1 = claim_attempt(
-        store.db, attempt_id=att.id, expected_generation=1, worker_id="first"
-    )
+    c1 = claim_attempt(store.db, attempt_id=att.id, expected_generation=1, worker_id="first")
     assert c1.ok
     runtime_starts = 0
     assert_may_start_runtime(c1)
     runtime_starts += 1
     # late duplicate job
-    c2 = claim_attempt(
-        store.db, attempt_id=att.id, expected_generation=1, worker_id="late"
-    )
+    c2 = claim_attempt(store.db, attempt_id=att.id, expected_generation=1, worker_id="late")
     assert c2.ok is False
     with pytest.raises(PermitError):
         assert_may_start_runtime(c2)
@@ -929,9 +922,7 @@ def test_qa10_fresh_and_repeat_and_b30_upgrade(tmp_path: Path) -> None:
     up = tmp_path / "from_b30.sqlite3"
     PlatformDB(up)
     conn = sqlite3.connect(up)
-    conn.execute(
-        "DELETE FROM schema_migrations WHERE id=?", (B3_1A_MIGRATION_ID,)
-    )
+    conn.execute("DELETE FROM schema_migrations WHERE id=?", (B3_1A_MIGRATION_ID,))
     conn.commit()
     conn.close()
     before = migration_status(up)
@@ -971,9 +962,7 @@ def test_qa10_data_txn_rollback_and_ddl_probe(tmp_path: Path) -> None:
     ddl_db = tmp_path / "ddl_probe.sqlite3"
     PlatformDB(ddl_db)
     conn = sqlite3.connect(ddl_db)
-    conn.execute(
-        "DELETE FROM schema_migrations WHERE id=?", (B3_1A_MIGRATION_ID,)
-    )
+    conn.execute("DELETE FROM schema_migrations WHERE id=?", (B3_1A_MIGRATION_ID,))
     conn.commit()
     conn.close()
 

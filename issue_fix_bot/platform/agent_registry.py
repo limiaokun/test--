@@ -52,10 +52,7 @@ BUILTIN_AGENT_TEMPLATES: list[dict[str, Any]] = [
         "name": "Explainer",
         "role": "explainer",
         "description": "Explain code and issues in comments without changing the repo.",
-        "prompt": (
-            "You are an explainer agent. Analyze and explain clearly. "
-            "Do not modify files."
-        ),
+        "prompt": ("You are an explainer agent. Analyze and explain clearly. Do not modify files."),
         "capabilities": ["explain", "readonly"],
         "tools": ["read_file"],
         "max_steps": 20,

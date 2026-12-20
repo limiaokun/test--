@@ -26,8 +26,7 @@ def _boot(tmp_path: Path):
     github = tmp_path / ".github"
     github.mkdir(exist_ok=True)
     (github / "issue-fix-bot.fleet.yml").write_text(
-        "require_allowlist: false\nqueue_enabled: true\n"
-        "queue_directory: .issue-fix-bot/queue\n",
+        "require_allowlist: false\nqueue_enabled: true\nqueue_directory: .issue-fix-bot/queue\n",
         encoding="utf-8",
     )
     env = {
@@ -50,9 +49,7 @@ def _auth(settings, store, login: str = "b4"):
     tenant = store.primary_tenant_for_user(user.id)
     assert tenant is not None
     session = store.create_session(user_id=user.id, tenant_id=tenant.id)
-    cookie = build_set_cookie(
-        settings=settings, session_id=session.id, max_age_seconds=3600
-    )
+    cookie = build_set_cookie(settings=settings, session_id=session.id, max_age_seconds=3600)
     return {"Cookie": cookie.split(";", 1)[0]}, user, tenant
 
 
@@ -105,9 +102,7 @@ def _seed_orch(store, tenant, user, *, tasks=None, max_concurrency: int = 4):
     )
     orch = store.get_orchestration_run(tenant_id=tenant.id, run_id=orch.id)
     assert orch is not None
-    assignments = store.list_orchestration_assignments(
-        tenant_id=tenant.id, run_id=orch.id
-    )
+    assignments = store.list_orchestration_assignments(tenant_id=tenant.id, run_id=orch.id)
     instances = [
         store.get_agent_instance(tenant_id=tenant.id, instance_id=a.agent_instance_id)
         for a in assignments
@@ -143,9 +138,7 @@ def test_dispatch_ready_to_queued(tmp_path: Path) -> None:
     assert disp.assignment.status == "QUEUED"
     assert disp.assignment.dispatch_attempt_id
     assert disp.assignment.queue_job_id
-    inst = store.get_agent_instance(
-        tenant_id=tenant.id, instance_id=asg.agent_instance_id or ""
-    )
+    inst = store.get_agent_instance(tenant_id=tenant.id, instance_id=asg.agent_instance_id or "")
     assert inst is not None
     assert inst.running_assignment_count == 1
     assert inst.status == "BUSY"
@@ -192,9 +185,7 @@ def test_complete_assignment_idempotent_and_releases_slot(tmp_path: Path) -> Non
         env=env,
     )
     assert disp.ok and disp.execute is not None
-    mark_assignment_started_on_claim(
-        store, tenant_id=tenant.id, assignment_id=asg.id
-    )
+    mark_assignment_started_on_claim(store, tenant_id=tenant.id, assignment_id=asg.id)
     execution = disp.execute.execution
     store.update_agent_execution_status(
         tenant_id=tenant.id, execution_id=execution.id, status="SUCCEEDED"
@@ -210,9 +201,7 @@ def test_complete_assignment_idempotent_and_releases_slot(tmp_path: Path) -> Non
     )
     assert first is not None and first.status == "SUCCEEDED"
     assert first.concurrency_released == 1
-    inst = store.get_agent_instance(
-        tenant_id=tenant.id, instance_id=asg.agent_instance_id or ""
-    )
+    inst = store.get_agent_instance(tenant_id=tenant.id, instance_id=asg.agent_instance_id or "")
     assert inst is not None
     assert inst.running_assignment_count == 0
     assert inst.status == "AVAILABLE"
@@ -226,9 +215,7 @@ def test_complete_assignment_idempotent_and_releases_slot(tmp_path: Path) -> Non
         tick=False,
     )
     assert second is not None and second.status == "SUCCEEDED"
-    inst2 = store.get_agent_instance(
-        tenant_id=tenant.id, instance_id=asg.agent_instance_id or ""
-    )
+    inst2 = store.get_agent_instance(tenant_id=tenant.id, instance_id=asg.agent_instance_id or "")
     assert inst2 is not None
     assert inst2.running_assignment_count == 0
 
@@ -269,9 +256,7 @@ def test_dependency_blocks_until_upstream_succeeds(tmp_path: Path) -> None:
     store.transition_orchestration_run(
         tenant_id=tenant.id, run_id=orch.id, action="start", actor_id=user.id
     )
-    assignments = store.list_orchestration_assignments(
-        tenant_id=tenant.id, run_id=orch.id
-    )
+    assignments = store.list_orchestration_assignments(tenant_id=tenant.id, run_id=orch.id)
     assert len(assignments) >= 2
     a0, a1 = assignments[0], assignments[1]
     # Force B depends on A's plan_task_id
@@ -293,7 +278,7 @@ def test_dependency_blocks_until_upstream_succeeds(tmp_path: Path) -> None:
     assert a0.plan_task_id in (a1.depends_on or [])
 
     # Only A should dispatch on first tick
-    results = scheduler_tick(
+    scheduler_tick(
         store,
         tenant_id=tenant.id,
         run_id=orch.id,
@@ -302,9 +287,7 @@ def test_dependency_blocks_until_upstream_succeeds(tmp_path: Path) -> None:
         env=env,
     )
     statuses = {
-        x.id: store.get_orchestration_assignment(
-            tenant_id=tenant.id, assignment_id=x.id
-        ).status  # type: ignore[union-attr]
+        x.id: store.get_orchestration_assignment(tenant_id=tenant.id, assignment_id=x.id).status  # type: ignore[union-attr]
         for x in (a0, a1)
     }
     assert statuses[a0.id] == "QUEUED"
@@ -313,12 +296,8 @@ def test_dependency_blocks_until_upstream_succeeds(tmp_path: Path) -> None:
     # Complete A → tick should queue B
     a0 = store.get_orchestration_assignment(tenant_id=tenant.id, assignment_id=a0.id)
     assert a0 is not None
-    mark_assignment_started_on_claim(
-        store, tenant_id=tenant.id, assignment_id=a0.id
-    )
-    execs = store.list_agent_executions(
-        tenant.id, orchestration_run_id=orch.id, limit=10
-    )
+    mark_assignment_started_on_claim(store, tenant_id=tenant.id, assignment_id=a0.id)
+    execs = store.list_agent_executions(tenant.id, orchestration_run_id=orch.id, limit=10)
     assert execs
     store.update_agent_execution_status(
         tenant_id=tenant.id, execution_id=execs[0].id, status="SUCCEEDED"
@@ -331,9 +310,7 @@ def test_dependency_blocks_until_upstream_succeeds(tmp_path: Path) -> None:
         env=env,
         tick=True,
     )
-    a1_after = store.get_orchestration_assignment(
-        tenant_id=tenant.id, assignment_id=a1.id
-    )
+    a1_after = store.get_orchestration_assignment(tenant_id=tenant.id, assignment_id=a1.id)
     assert a1_after is not None
     assert a1_after.status == "QUEUED"
 
@@ -342,9 +319,7 @@ def test_concurrent_tick_no_double_enqueue(tmp_path: Path) -> None:
     settings, store, env = _boot(tmp_path)
     _headers, user, tenant = _auth(settings, store)
     _bind(store, tenant.id)
-    _plan, _pt, orch, assignments, _inst = _seed_orch(
-        store, tenant, user, max_concurrency=1
-    )
+    _plan, _pt, orch, assignments, _inst = _seed_orch(store, tenant, user, max_concurrency=1)
     asg_id = assignments[0].id
 
     def _tick():
@@ -414,9 +389,7 @@ def test_disabled_agent_not_selected(tmp_path: Path) -> None:
     store.update_agent_instance_status(
         tenant_id=tenant.id, instance_id=instances[0].id, status="DISABLED"
     )
-    decision = select_agent_for_assignment(
-        store, tenant_id=tenant.id, assignment=assignments[0]
-    )
+    decision = select_agent_for_assignment(store, tenant_id=tenant.id, assignment=assignments[0])
     assert decision.selected is None
     assert decision.reason in {"no_eligible_agent", "agent_unavailable"} or any(
         r["reason"] == "agent_unavailable" for r in decision.rejected
@@ -488,9 +461,7 @@ def test_retry_pending_on_failure_under_max_retries(tmp_path: Path) -> None:
         env=env,
     )
     assert disp.ok and disp.execute is not None
-    mark_assignment_started_on_claim(
-        store, tenant_id=tenant.id, assignment_id=asg.id
-    )
+    mark_assignment_started_on_claim(store, tenant_id=tenant.id, assignment_id=asg.id)
     store.update_agent_execution_status(
         tenant_id=tenant.id,
         execution_id=disp.execute.execution.id,

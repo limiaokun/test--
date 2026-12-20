@@ -305,9 +305,7 @@ def collect_fleet_status(
     for item in installed:
         bound = item.full_name in bindings
         binding = bindings.get(item.full_name)
-        installation_id = (
-            binding.installation_id if binding is not None else item.installation_id
-        )
+        installation_id = binding.installation_id if binding is not None else item.installation_id
         private = binding.private if binding is not None else item.private
         source = "platform" if bound else "fleet"
         # When platform allowlist is on, unbound installed repos are still listed but disabled.

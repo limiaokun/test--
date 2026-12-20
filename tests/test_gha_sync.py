@@ -111,7 +111,9 @@ class FakeClient:
         assert full_name == "alice/demo"
         return FakeRepo()
 
-    def list_workflow_runs(self, repo, *, workflow_name="Issue Fix Bot", created_after=None, limit=30):
+    def list_workflow_runs(
+        self, repo, *, workflow_name="Issue Fix Bot", created_after=None, limit=30
+    ):
         return list(self.runs)[:limit]
 
     def list_run_artifacts(self, repo, run_id: int):
@@ -154,39 +156,41 @@ def test_sync_matches_by_platform_meta(tmp_path: Path) -> None:
             "changes.patch": b"diff --git a/x b/x\n",
         }
     )
-    client_factory = lambda token: FakeClient(
-        token,
-        runs=[
-            WorkflowRunInfo(
-                id=101,
-                name="Issue Fix Bot",
-                status="completed",
-                conclusion="success",
-                html_url="https://github.com/alice/demo/actions/runs/101",
-                created_at="2099-01-01T00:00:00Z",
-                event="repository_dispatch",
-            )
-        ],
-        artifacts_by_run={
-            101: [
-                ArtifactInfo(
-                    id=1,
-                    name="issue-fix-context",
-                    size_in_bytes=len(context_zip),
-                    expired=False,
-                    archive_download_url="http://x/1",
-                ),
-                ArtifactInfo(
-                    id=2,
-                    name="issue-fix-run",
-                    size_in_bytes=len(run_zip),
-                    expired=False,
-                    archive_download_url="http://x/2",
-                ),
-            ]
-        },
-        zip_by_artifact={1: context_zip, 2: run_zip},
-    )
+
+    def client_factory(token):
+        return FakeClient(
+            token,
+            runs=[
+                WorkflowRunInfo(
+                    id=101,
+                    name="Issue Fix Bot",
+                    status="completed",
+                    conclusion="success",
+                    html_url="https://github.com/alice/demo/actions/runs/101",
+                    created_at="2099-01-01T00:00:00Z",
+                    event="repository_dispatch",
+                )
+            ],
+            artifacts_by_run={
+                101: [
+                    ArtifactInfo(
+                        id=1,
+                        name="issue-fix-context",
+                        size_in_bytes=len(context_zip),
+                        expired=False,
+                        archive_download_url="http://x/1",
+                    ),
+                    ArtifactInfo(
+                        id=2,
+                        name="issue-fix-run",
+                        size_in_bytes=len(run_zip),
+                        expired=False,
+                        archive_download_url="http://x/2",
+                    ),
+                ]
+            },
+            zip_by_artifact={1: context_zip, 2: run_zip},
+        )
 
     result = sync_task_artifacts_from_gha(
         store,
@@ -227,39 +231,42 @@ def test_sync_falls_back_to_issue_meta(tmp_path: Path) -> None:
             ).encode()
         }
     )
-    client_factory = lambda token: FakeClient(
-        token,
-        runs=[
-            WorkflowRunInfo(
-                id=202,
-                name="Issue Fix Bot",
-                status="completed",
-                conclusion="success",
-                html_url="https://github.com/alice/demo/actions/runs/202",
-                created_at="2099-01-02T00:00:00Z",
-                event="repository_dispatch",
-            )
-        ],
-        artifacts_by_run={
-            202: [
-                ArtifactInfo(
-                    id=11,
-                    name="issue-fix-context",
-                    size_in_bytes=10,
-                    expired=False,
-                    archive_download_url="u",
-                ),
-                ArtifactInfo(
-                    id=12,
-                    name="issue-fix-run",
-                    size_in_bytes=10,
-                    expired=False,
-                    archive_download_url="u",
-                ),
-            ]
-        },
-        zip_by_artifact={11: context_zip, 12: run_zip},
-    )
+
+    def client_factory(token):
+        return FakeClient(
+            token,
+            runs=[
+                WorkflowRunInfo(
+                    id=202,
+                    name="Issue Fix Bot",
+                    status="completed",
+                    conclusion="success",
+                    html_url="https://github.com/alice/demo/actions/runs/202",
+                    created_at="2099-01-02T00:00:00Z",
+                    event="repository_dispatch",
+                )
+            ],
+            artifacts_by_run={
+                202: [
+                    ArtifactInfo(
+                        id=11,
+                        name="issue-fix-context",
+                        size_in_bytes=10,
+                        expired=False,
+                        archive_download_url="u",
+                    ),
+                    ArtifactInfo(
+                        id=12,
+                        name="issue-fix-run",
+                        size_in_bytes=10,
+                        expired=False,
+                        archive_download_url="u",
+                    ),
+                ]
+            },
+            zip_by_artifact={11: context_zip, 12: run_zip},
+        )
+
     result = sync_task_artifacts_from_gha(
         store,
         task_id="task-issue-1",
@@ -278,40 +285,42 @@ def test_sync_errors_without_artifact(tmp_path: Path) -> None:
     _bind(store, tenant_id=tenant.id)
     _make_task(store, tenant_id=tenant.id, task_id="task-none", issue_number=3)
 
-    client_factory = lambda token: FakeClient(
-        token,
-        runs=[
-            WorkflowRunInfo(
-                id=303,
-                name="Issue Fix Bot",
-                status="completed",
-                conclusion="success",
-                html_url="https://github.com/alice/demo/actions/runs/303",
-                created_at="2099-01-03T00:00:00Z",
-                event="repository_dispatch",
-            )
-        ],
-        artifacts_by_run={
-            303: [
-                ArtifactInfo(
-                    id=21,
-                    name="issue-fix-context",
-                    size_in_bytes=2,
-                    expired=False,
-                    archive_download_url="u",
+    def client_factory(token):
+        return FakeClient(
+            token,
+            runs=[
+                WorkflowRunInfo(
+                    id=303,
+                    name="Issue Fix Bot",
+                    status="completed",
+                    conclusion="success",
+                    html_url="https://github.com/alice/demo/actions/runs/303",
+                    created_at="2099-01-03T00:00:00Z",
+                    event="repository_dispatch",
                 )
-            ]
-        },
-        zip_by_artifact={
-            21: _zip_bytes(
-                {
-                    "platform-meta.json": json.dumps(
-                        {"platform_task_id": "task-none", "issue_number": 3}
-                    ).encode()
-                }
-            )
-        },
-    )
+            ],
+            artifacts_by_run={
+                303: [
+                    ArtifactInfo(
+                        id=21,
+                        name="issue-fix-context",
+                        size_in_bytes=2,
+                        expired=False,
+                        archive_download_url="u",
+                    )
+                ]
+            },
+            zip_by_artifact={
+                21: _zip_bytes(
+                    {
+                        "platform-meta.json": json.dumps(
+                            {"platform_task_id": "task-none", "issue_number": 3}
+                        ).encode()
+                    }
+                )
+            },
+        )
+
     result = sync_task_artifacts_from_gha(
         store,
         task_id="task-none",

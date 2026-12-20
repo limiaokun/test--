@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Any, Iterable
+from typing import Any
 
 # Highest wins.
 _RISK_RANK = {"low": 1, "medium": 2, "high": 3, "critical": 4}
@@ -115,8 +116,10 @@ def evaluate_plan_risk(
             level = _max_risk(level, "high")
             evidence.append({"rule": "high_text", "marker": marker})
 
-    if level == "medium" and paths and all(
-        any(m in p.lower() for m in _LOW_PATH_MARKERS) for p in paths
+    if (
+        level == "medium"
+        and paths
+        and all(any(m in p.lower() for m in _LOW_PATH_MARKERS) for p in paths)
     ):
         level = "low"
         reason = "All affected paths look like docs/UI/copy-only changes."
@@ -134,8 +137,10 @@ def evaluate_plan_risk(
         confidence = 0.85
     elif level == "low":
         decision = "ALLOW"
-        reason = reason if "docs/UI" in reason or "documentation" in reason else (
-            "Low risk: eligible for automatic execution preparation."
+        reason = (
+            reason
+            if "docs/UI" in reason or "documentation" in reason
+            else ("Low risk: eligible for automatic execution preparation.")
         )
         confidence = 0.8
     else:

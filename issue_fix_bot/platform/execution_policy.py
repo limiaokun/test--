@@ -195,9 +195,7 @@ def assert_execution_allowed(
         )
 
     if orchestration_run_id:
-        orch = store.get_orchestration_run(
-            tenant_id=tenant_id, run_id=orchestration_run_id
-        )
+        orch = store.get_orchestration_run(tenant_id=tenant_id, run_id=orchestration_run_id)
         if orch is None:
             verdict = ExecutionPolicyVerdict(
                 outcome="DENY",
@@ -294,9 +292,7 @@ def assert_execution_allowed(
 
     approved: DecisionRow | None = None
     if needs_approval:
-        approved, stale_approvals = _find_valid_approval(
-            store, tenant_id=tenant_id, plan=plan
-        )
+        approved, stale_approvals = _find_valid_approval(store, tenant_id=tenant_id, plan=plan)
         if approved is None:
             if stale_approvals:
                 verdict = ExecutionPolicyVerdict(
@@ -327,9 +323,7 @@ def assert_execution_allowed(
             verdict = ExecutionPolicyVerdict(
                 outcome=outcome,
                 reason="高风险或 REQUIRE_APPROVAL：缺少有效 APPROVED Decision",
-                error_code="approval_required"
-                if outcome != "DENY"
-                else "policy_denied",
+                error_code="approval_required" if outcome != "DENY" else "policy_denied",
                 plan_id=plan.id,
                 source=source,
                 risk_level=assessment.risk_level,
@@ -403,9 +397,7 @@ def assert_execution_allowed(
                 audit=audit,
             )
         # Risk escalation vs approved snapshot
-        if _RISK_RANK.get(assessment.risk_level, 0) > _RISK_RANK.get(
-            approved.risk_level, 0
-        ):
+        if _RISK_RANK.get(assessment.risk_level, 0) > _RISK_RANK.get(approved.risk_level, 0):
             verdict = ExecutionPolicyVerdict(
                 outcome="APPROVAL_REQUIRED",
                 reason="执行时风险高于审批时，需重新审批",
@@ -428,29 +420,26 @@ def assert_execution_allowed(
                 audit=audit,
             )
 
-    if plan.status not in {"READY", "APPROVED"}:
+    if plan.status not in {"READY", "APPROVED"} and (not needs_approval or approved is None):
         # e.g. CHANGES_REQUESTED without going through needs_approval path oddly
-        if not needs_approval or approved is None:
-            verdict = ExecutionPolicyVerdict(
-                outcome="APPROVAL_REQUIRED"
-                if plan.status == "AWAITING_APPROVAL"
-                else "DENY",
-                reason=f"Plan 状态 {plan.status} 不允许执行",
-                error_code="plan_not_executable"
-                if plan.status != "AWAITING_APPROVAL"
-                else "approval_required",
-                plan_id=plan.id,
-                source=source,
-                risk_level=assessment.risk_level,
-            )
-            _finish_denied(
-                store,
-                tenant_id=tenant_id,
-                actor_user_id=actor_user_id,
-                verdict=verdict,
-                instance_id=instance.id if instance else None,
-                audit=audit,
-            )
+        verdict = ExecutionPolicyVerdict(
+            outcome="APPROVAL_REQUIRED" if plan.status == "AWAITING_APPROVAL" else "DENY",
+            reason=f"Plan 状态 {plan.status} 不允许执行",
+            error_code="plan_not_executable"
+            if plan.status != "AWAITING_APPROVAL"
+            else "approval_required",
+            plan_id=plan.id,
+            source=source,
+            risk_level=assessment.risk_level,
+        )
+        _finish_denied(
+            store,
+            tenant_id=tenant_id,
+            actor_user_id=actor_user_id,
+            verdict=verdict,
+            instance_id=instance.id if instance else None,
+            audit=audit,
+        )
 
     # Double-check plan status after reads (race mitigation note in report)
     plan_again = store.get_development_plan(tenant_id=tenant_id, plan_id=plan.id)
@@ -547,17 +536,13 @@ def _resolve_plan_id(
     if instance and instance.plan_id:
         return instance.plan_id
     if assignment_id:
-        asg = store.get_orchestration_assignment(
-            tenant_id=tenant_id, assignment_id=assignment_id
-        )
+        asg = store.get_orchestration_assignment(tenant_id=tenant_id, assignment_id=assignment_id)
         if asg is not None:
             run = store.get_orchestration_run(tenant_id=tenant_id, run_id=asg.run_id)
             if run is not None:
                 return run.plan_id
     if orchestration_run_id:
-        run = store.get_orchestration_run(
-            tenant_id=tenant_id, run_id=orchestration_run_id
-        )
+        run = store.get_orchestration_run(tenant_id=tenant_id, run_id=orchestration_run_id)
         if run is not None:
             return run.plan_id
     if instance is not None:
@@ -574,9 +559,7 @@ def _resolve_plan_id(
 def _find_valid_approval(
     store: PlatformStore, *, tenant_id: int, plan: DevelopmentPlanRow
 ) -> tuple[DecisionRow | None, list[DecisionRow]]:
-    decisions = store.list_decisions(
-        tenant_id, plan_id=plan.id, status="APPROVED", limit=20
-    )
+    decisions = store.list_decisions(tenant_id, plan_id=plan.id, status="APPROVED", limit=20)
     stale: list[DecisionRow] = []
     for decision in decisions:
         if decision.plan_id != plan.id:
@@ -664,9 +647,7 @@ def is_platform_agent_payload(payload: dict[str, Any] | None) -> bool:
         return True
     if payload.get("agent_instance_id"):
         return True
-    if payload.get("plan_id") and payload.get("adapter"):
-        return True
-    return False
+    return bool(payload.get("plan_id") and payload.get("adapter"))
 
 
 def authorize_platform_job_payload(
@@ -681,14 +662,8 @@ def authorize_platform_job_payload(
     """Authorize retry/requeue/worker-claim using the job's client_payload."""
     instance_id = payload.get("agent_instance_id")
     plan_id = payload.get("plan_id")
-    if isinstance(instance_id, str):
-        instance_id = instance_id.strip() or None
-    else:
-        instance_id = None
-    if isinstance(plan_id, str):
-        plan_id = plan_id.strip() or None
-    else:
-        plan_id = None
+    instance_id = (instance_id.strip() or None) if isinstance(instance_id, str) else None
+    plan_id = (plan_id.strip() or None) if isinstance(plan_id, str) else None
     orch = payload.get("orchestration_run_id")
     assignment = payload.get("assignment_id")
     mode = payload.get("mode")

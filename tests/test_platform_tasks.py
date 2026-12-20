@@ -12,7 +12,13 @@ from issue_fix_bot.platform.http_api import handle_platform_request
 from issue_fix_bot.platform.session import build_set_cookie
 from issue_fix_bot.platform.store import PlatformStore
 from issue_fix_bot.platform.tasks import stamp_platform_task_id, upsert_task_from_queue_job
-from issue_fix_bot.queue import JobQueue, QueueJob, QueueSettings, enqueue_webhook_decision, process_one_job
+from issue_fix_bot.queue import (
+    JobQueue,
+    QueueJob,
+    QueueSettings,
+    enqueue_webhook_decision,
+    process_one_job,
+)
 from issue_fix_bot.webhook import WebhookDecision
 
 
@@ -21,9 +27,7 @@ def _write_fleet(tmp_path: Path) -> Path:
     github.mkdir(exist_ok=True)
     path = github / "issue-fix-bot.fleet.yml"
     path.write_text(
-        "require_allowlist: false\n"
-        "queue_enabled: true\n"
-        "queue_directory: .issue-fix-bot/queue\n",
+        "require_allowlist: false\nqueue_enabled: true\nqueue_directory: .issue-fix-bot/queue\n",
         encoding="utf-8",
     )
     return path

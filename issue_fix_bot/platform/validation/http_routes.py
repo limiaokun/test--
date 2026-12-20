@@ -166,9 +166,7 @@ def handle_validation_request(
             return denied
         assert ctx.tenant is not None
         vstore.ensure_builtins(ctx.tenant.id)
-        return PlatformResponse(
-            200, _json_bytes(vstore.overview(ctx.tenant.id))
-        )
+        return PlatformResponse(200, _json_bytes(vstore.overview(ctx.tenant.id)))
 
     if method == "GET" and route == "/api/validation/suites":
         denied = require_user(ctx)
@@ -178,9 +176,7 @@ def handle_validation_request(
         vstore.ensure_builtins(ctx.tenant.id)
         category = (query.get("category") or [""])[0].strip() or None
         suites = vstore.list_suites(ctx.tenant.id, category=category)
-        return PlatformResponse(
-            200, _json_bytes({"suites": [_suite_dict(s) for s in suites]})
-        )
+        return PlatformResponse(200, _json_bytes({"suites": [_suite_dict(s) for s in suites]}))
 
     suite_cases = _SUITE_CASES_RE.match(route)
     if method == "GET" and suite_cases:
@@ -194,9 +190,7 @@ def handle_validation_request(
         cases = vstore.list_cases(ctx.tenant.id, suite_id=suite.id)
         return PlatformResponse(
             200,
-            _json_bytes(
-                {"suite": _suite_dict(suite), "cases": [_case_dict(c) for c in cases]}
-            ),
+            _json_bytes({"suite": _suite_dict(suite), "cases": [_case_dict(c) for c in cases]}),
         )
 
     suite_runs = _SUITE_RUNS_RE.match(route)
@@ -229,9 +223,7 @@ def handle_validation_request(
             resource_id=run.id,
             detail={"suite_id": suite_runs.group(1), "sync": sync},
         )
-        return PlatformResponse(
-            200, _json_bytes({"ok": True, "run": _run_dict(run)})
-        )
+        return PlatformResponse(200, _json_bytes({"ok": True, "run": _run_dict(run)}))
 
     suite_match = _SUITE_ID_RE.match(route)
     if method == "GET" and suite_match:
@@ -245,9 +237,7 @@ def handle_validation_request(
         cases = vstore.list_cases(ctx.tenant.id, suite_id=suite.id)
         return PlatformResponse(
             200,
-            _json_bytes(
-                {"suite": _suite_dict(suite), "cases": [_case_dict(c) for c in cases]}
-            ),
+            _json_bytes({"suite": _suite_dict(suite), "cases": [_case_dict(c) for c in cases]}),
         )
 
     if method == "GET" and route == "/api/validation/cases":
@@ -258,9 +248,7 @@ def handle_validation_request(
         vstore.ensure_builtins(ctx.tenant.id)
         suite_id = (query.get("suite_id") or [""])[0].strip() or None
         cases = vstore.list_cases(ctx.tenant.id, suite_id=suite_id)
-        return PlatformResponse(
-            200, _json_bytes({"cases": [_case_dict(c) for c in cases]})
-        )
+        return PlatformResponse(200, _json_bytes({"cases": [_case_dict(c) for c in cases]}))
 
     case_runs = _CASE_RUNS_RE.match(route)
     if method == "POST" and case_runs:
@@ -292,9 +280,7 @@ def handle_validation_request(
             resource_id=run.id,
             detail={"case_id": case_runs.group(1), "sync": sync},
         )
-        return PlatformResponse(
-            200, _json_bytes({"ok": True, "run": _run_dict(run)})
-        )
+        return PlatformResponse(200, _json_bytes({"ok": True, "run": _run_dict(run)}))
 
     case_history = _CASE_HISTORY_RE.match(route)
     if method == "GET" and case_history:
@@ -305,9 +291,7 @@ def handle_validation_request(
         case = vstore.get_case(tenant_id=ctx.tenant.id, case_id=case_history.group(1))
         if case is None:
             return PlatformResponse(404, _json_bytes({"error": "case_not_found"}))
-        history = vstore.list_case_history(
-            tenant_id=ctx.tenant.id, case_id=case.id, limit=50
-        )
+        history = vstore.list_case_history(tenant_id=ctx.tenant.id, case_id=case.id, limit=50)
         return PlatformResponse(
             200,
             _json_bytes(
@@ -346,12 +330,8 @@ def handle_validation_request(
         status = (query.get("status") or [""])[0].strip() or None
         run_type = (query.get("run_type") or [""])[0].strip() or None
         limit = int((query.get("limit") or ["50"])[0] or 50)
-        runs = vstore.list_runs(
-            ctx.tenant.id, status=status, run_type=run_type, limit=limit
-        )
-        return PlatformResponse(
-            200, _json_bytes({"runs": [_run_dict(r) for r in runs]})
-        )
+        runs = vstore.list_runs(ctx.tenant.id, status=status, run_type=run_type, limit=limit)
+        return PlatformResponse(200, _json_bytes({"runs": [_run_dict(r) for r in runs]}))
 
     if method == "POST" and route == "/api/validation/runs":
         denied = require_user(ctx)
@@ -384,9 +364,7 @@ def handle_validation_request(
             resource_id=run.id,
             detail={"run_type": run_type, "sync": sync},
         )
-        return PlatformResponse(
-            200, _json_bytes({"ok": True, "run": _run_dict(run)})
-        )
+        return PlatformResponse(200, _json_bytes({"ok": True, "run": _run_dict(run)}))
 
     run_cases = _RUN_CASES_RE.match(route)
     if method == "GET" and run_cases:
@@ -407,9 +385,7 @@ def handle_validation_request(
                     "case_runs": [
                         {
                             **_case_run_dict(cr),
-                            "case": _case_dict(cases[cr.case_id])
-                            if cr.case_id in cases
-                            else None,
+                            "case": _case_dict(cases[cr.case_id]) if cr.case_id in cases else None,
                         }
                         for cr in case_runs
                     ],
@@ -427,9 +403,7 @@ def handle_validation_request(
         if run is None:
             return PlatformResponse(404, _json_bytes({"error": "run_not_found"}))
         after_id = int((query.get("after_id") or ["0"])[0] or 0)
-        logs = vstore.list_logs(
-            tenant_id=ctx.tenant.id, run_id=run.id, after_id=after_id
-        )
+        logs = vstore.list_logs(tenant_id=ctx.tenant.id, run_id=run.id, after_id=after_id)
         return PlatformResponse(
             200,
             _json_bytes(
@@ -480,9 +454,7 @@ def handle_validation_request(
             resource_id=run.id,
             detail={"status": run.status},
         )
-        return PlatformResponse(
-            200, _json_bytes({"ok": True, "run": _run_dict(run)})
-        )
+        return PlatformResponse(200, _json_bytes({"ok": True, "run": _run_dict(run)}))
 
     run_retry = _RUN_RETRY_RE.match(route)
     if method == "POST" and run_retry:
@@ -490,9 +462,7 @@ def handle_validation_request(
         if denied:
             return denied
         assert ctx.tenant is not None and ctx.user is not None
-        original = vstore.get_run(
-            tenant_id=ctx.tenant.id, run_id=run_retry.group(1)
-        )
+        original = vstore.get_run(tenant_id=ctx.tenant.id, run_id=run_retry.group(1))
         if original is None:
             return PlatformResponse(404, _json_bytes({"error": "run_not_found"}))
         # P0: re-run whole suite/case scope (failed-only selection in later phase).
@@ -512,9 +482,7 @@ def handle_validation_request(
             return _value_error_response(exc)
         return PlatformResponse(
             200,
-            _json_bytes(
-                {"ok": True, "run": _run_dict(run), "retried_from": original.id}
-            ),
+            _json_bytes({"ok": True, "run": _run_dict(run), "retried_from": original.id}),
         )
 
     run_match = _RUN_ID_RE.match(route)

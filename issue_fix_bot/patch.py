@@ -113,16 +113,18 @@ def assert_path_within_repo(repo_dir: Path, rel_path: str) -> Path:
             if cursor.is_symlink() or cursor.exists():
                 resolved = cursor.resolve()
                 if not _is_under_root(resolved, root):
-                    raise PathPolicyError(
-                        f"symlink escapes repository: {normalized} (at {part!r})"
-                    )
+                    raise PathPolicyError(f"symlink escapes repository: {normalized} (at {part!r})")
                 cursor = resolved
         candidate = (root.joinpath(*parts)).resolve()
         if not _is_under_root(candidate, root):
             raise PathPolicyError(f"path escapes repository: {normalized}")
-        if candidate.exists() and candidate.is_file() and not candidate.is_symlink():
-            if candidate.stat().st_nlink > 1:
-                raise PathPolicyError(f"hardlink is not allowed: {normalized}")
+        if (
+            candidate.exists()
+            and candidate.is_file()
+            and not candidate.is_symlink()
+            and candidate.stat().st_nlink > 1
+        ):
+            raise PathPolicyError(f"hardlink is not allowed: {normalized}")
     except PathPolicyError:
         raise
     except OSError as exc:
@@ -135,9 +137,7 @@ def _forbidden_match(path: str, forbidden: pathspec.PathSpec) -> bool:
         return True
     # Case-insensitive guard for builtin / configured denylist bypasses.
     folded = path.casefold()
-    if folded != path and forbidden.match_file(folded):
-        return True
-    return False
+    return bool(folded != path and forbidden.match_file(folded))
 
 
 def validate_changed_paths(

@@ -85,10 +85,7 @@ def validate_workflow_schema(schema: dict[str, Any]) -> dict[str, Any]:
             }
             for n in nodes
         ],
-        "edges": [
-            {"from": str(e["from"]).strip(), "to": str(e["to"]).strip()}
-            for e in edges
-        ],
+        "edges": [{"from": str(e["from"]).strip(), "to": str(e["to"]).strip()} for e in edges],
     }
 
 
@@ -98,14 +95,10 @@ def build_schema_from_orchestration(
     tenant_id: int,
     orchestration_run_id: str,
 ) -> dict[str, Any]:
-    orch = store.get_orchestration_run(
-        tenant_id=tenant_id, run_id=orchestration_run_id
-    )
+    orch = store.get_orchestration_run(tenant_id=tenant_id, run_id=orchestration_run_id)
     if orch is None:
         raise ValueError("orchestration_not_found")
-    assignments = store.list_orchestration_assignments(
-        tenant_id=tenant_id, run_id=orch.id
-    )
+    assignments = store.list_orchestration_assignments(tenant_id=tenant_id, run_id=orch.id)
     if not assignments:
         raise ValueError("orchestration_assignments_empty")
 
@@ -175,9 +168,7 @@ def create_workflow_from_orchestration(
     schema = build_schema_from_orchestration(
         store, tenant_id=tenant_id, orchestration_run_id=orchestration_run_id
     )
-    orch = store.get_orchestration_run(
-        tenant_id=tenant_id, run_id=orchestration_run_id
-    )
+    orch = store.get_orchestration_run(tenant_id=tenant_id, run_id=orchestration_run_id)
     assert orch is not None
     title = name or f"Workflow for {orch.id}"
     definition, version = store.create_workflow_definition(
@@ -236,9 +227,7 @@ def transition_workflow_run(
     elif action == "resume" and run.status == "WAITING_APPROVAL":
         # Resume after approval: complete the waiting approval step then continue.
         steps = store.list_workflow_steps(tenant_id=tenant_id, run_id=run.id)
-        waiting = next(
-            (s for s in steps if s.status == "WAITING_APPROVAL"), None
-        )
+        waiting = next((s for s in steps if s.status == "WAITING_APPROVAL"), None)
         if waiting is not None:
             store.update_workflow_step(
                 tenant_id=tenant_id,
@@ -270,9 +259,7 @@ def transition_workflow_run(
     )
     assert updated is not None
     steps = store.list_workflow_steps(tenant_id=tenant_id, run_id=run.id)
-    version = store.get_workflow_version(
-        tenant_id=tenant_id, version_id=updated.version_id
-    )
+    version = store.get_workflow_version(tenant_id=tenant_id, version_id=updated.version_id)
     schema = version.schema if version else {}
     return WorkflowBundle(run=updated, steps=steps, schema=schema)
 
@@ -369,9 +356,7 @@ def advance_workflow_run(
         )
 
     activated = _activate_step(store, tenant_id=tenant_id, step=nxt)
-    run_status = (
-        "WAITING_APPROVAL" if activated.status == "WAITING_APPROVAL" else "RUNNING"
-    )
+    run_status = "WAITING_APPROVAL" if activated.status == "WAITING_APPROVAL" else "RUNNING"
     updated = store.update_workflow_run(
         tenant_id=tenant_id,
         run_id=run.id,
@@ -379,9 +364,7 @@ def advance_workflow_run(
         current_step_id=activated.id,
     )
     assert updated is not None
-    version = store.get_workflow_version(
-        tenant_id=tenant_id, version_id=updated.version_id
-    )
+    version = store.get_workflow_version(tenant_id=tenant_id, version_id=updated.version_id)
     return WorkflowBundle(
         run=updated,
         steps=store.list_workflow_steps(tenant_id=tenant_id, run_id=run.id),

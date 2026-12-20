@@ -480,7 +480,6 @@ class WorkflowStepRow:
     updated_at: str
 
 
-
 @dataclass(frozen=True)
 class SkillRow:
     id: str
@@ -643,9 +642,7 @@ class PlatformStore:
         avatar = profile.get("avatar_url")
         now = _iso(_utc_now())
         with self.db.connect() as conn:
-            row = conn.execute(
-                "SELECT * FROM users WHERE github_id = ?", (github_id,)
-            ).fetchone()
+            row = conn.execute("SELECT * FROM users WHERE github_id = ?", (github_id,)).fetchone()
             if row:
                 conn.execute(
                     "UPDATE users SET login=?, name=?, avatar_url=?, updated_at=? WHERE id=?",
@@ -654,7 +651,8 @@ class PlatformStore:
                 user_id = int(row["id"])
             else:
                 cur = conn.execute(
-                    "INSERT INTO users (github_id, login, name, avatar_url, created_at, updated_at) "
+                    "INSERT INTO users (github_id, login, name, avatar_url, "
+                    "created_at, updated_at) "
                     "VALUES (?, ?, ?, ?, ?, ?)",
                     (github_id, login, name, avatar, now, now),
                 )
@@ -670,9 +668,7 @@ class PlatformStore:
                 # uniquify slug
                 n = 0
                 candidate = slug
-                while conn.execute(
-                    "SELECT 1 FROM tenants WHERE slug = ?", (candidate,)
-                ).fetchone():
+                while conn.execute("SELECT 1 FROM tenants WHERE slug = ?", (candidate,)).fetchone():
                     n += 1
                     candidate = f"{slug}-{n}"
                 cur = conn.execute(
@@ -750,9 +746,7 @@ class PlatformStore:
 
     def get_first_user(self) -> UserRow | None:
         with self.db.connect() as conn:
-            row = conn.execute(
-                "SELECT * FROM users ORDER BY id ASC LIMIT 1"
-            ).fetchone()
+            row = conn.execute("SELECT * FROM users ORDER BY id ASC LIMIT 1").fetchone()
         if row is None:
             return None
         return UserRow(
@@ -776,9 +770,7 @@ class PlatformStore:
             ).fetchone()
         return row is not None
 
-    def get_repository_binding(
-        self, *, tenant_id: int, full_name: str
-    ) -> RepoRow | None:
+    def get_repository_binding(self, *, tenant_id: int, full_name: str) -> RepoRow | None:
         cleaned = (full_name or "").strip()
         if not cleaned:
             return None
@@ -801,9 +793,7 @@ class PlatformStore:
             return None
         return TenantRow(id=int(row["id"]), slug=row["slug"], name=row["name"])
 
-    def create_session(
-        self, *, user_id: int, tenant_id: int, ttl_hours: int = 168
-    ) -> SessionRow:
+    def create_session(self, *, user_id: int, tenant_id: int, ttl_hours: int = 168) -> SessionRow:
         session_id = secrets.token_urlsafe(32)
         now = _utc_now()
         expires = now + timedelta(hours=ttl_hours)
@@ -823,9 +813,7 @@ class PlatformStore:
 
     def get_session(self, session_id: str) -> SessionRow | None:
         with self.db.connect() as conn:
-            row = conn.execute(
-                "SELECT * FROM sessions WHERE id = ?", (session_id,)
-            ).fetchone()
+            row = conn.execute("SELECT * FROM sessions WHERE id = ?", (session_id,)).fetchone()
         if row is None:
             return None
         expires = datetime.fromisoformat(row["expires_at"].replace("Z", "+00:00"))
@@ -844,7 +832,9 @@ class PlatformStore:
             conn.execute("DELETE FROM sessions WHERE id = ?", (session_id,))
             conn.commit()
 
-    def save_oauth_state(self, state: str, *, next_path: str | None = None, ttl_minutes: int = 15) -> None:
+    def save_oauth_state(
+        self, state: str, *, next_path: str | None = None, ttl_minutes: int = 15
+    ) -> None:
         now = _utc_now()
         with self.db.connect() as conn:
             conn.execute(
@@ -856,9 +846,7 @@ class PlatformStore:
 
     def consume_oauth_state(self, state: str) -> str | None:
         with self.db.connect() as conn:
-            row = conn.execute(
-                "SELECT * FROM oauth_states WHERE state = ?", (state,)
-            ).fetchone()
+            row = conn.execute("SELECT * FROM oauth_states WHERE state = ?", (state,)).fetchone()
             if row is None:
                 return None
             conn.execute("DELETE FROM oauth_states WHERE state = ?", (state,))
@@ -892,7 +880,8 @@ class PlatformStore:
             else:
                 cur = conn.execute(
                     "INSERT INTO github_installations "
-                    "(tenant_id, installation_id, account_login, account_type, created_at, updated_at) "
+                    "(tenant_id, installation_id, account_login, account_type, "
+                    "created_at, updated_at) "
                     "VALUES (?, ?, ?, ?, ?, ?)",
                     (tenant_id, installation_id, account_login, account_type, now, now),
                 )
@@ -979,9 +968,7 @@ class PlatformStore:
             ).fetchone()
         return None if row is None else self._project_from_row(row)
 
-    def list_projects(
-        self, tenant_id: int, *, include_archived: bool = False
-    ) -> list[ProjectRow]:
+    def list_projects(self, tenant_id: int, *, include_archived: bool = False) -> list[ProjectRow]:
         with self.db.connect() as conn:
             if include_archived:
                 rows = conn.execute(
@@ -990,8 +977,7 @@ class PlatformStore:
                 ).fetchall()
             else:
                 rows = conn.execute(
-                    "SELECT * FROM projects WHERE tenant_id = ? AND archived = 0 "
-                    "ORDER BY id ASC",
+                    "SELECT * FROM projects WHERE tenant_id = ? AND archived = 0 ORDER BY id ASC",
                     (tenant_id,),
                 ).fetchall()
         return [self._project_from_row(r) for r in rows]
@@ -1032,9 +1018,7 @@ class PlatformStore:
             ).fetchone()
         return None if row is None else self._project_from_row(row)
 
-    def list_repositories_for_project(
-        self, *, tenant_id: int, project_id: int
-    ) -> list[RepoRow]:
+    def list_repositories_for_project(self, *, tenant_id: int, project_id: int) -> list[RepoRow]:
         with self.db.connect() as conn:
             rows = conn.execute(
                 "SELECT * FROM repositories WHERE tenant_id = ? AND project_id = ? "
@@ -1101,14 +1085,10 @@ class PlatformStore:
                 ),
             )
             conn.commit()
-            row = conn.execute(
-                "SELECT * FROM requirements WHERE id = ?", (req_id,)
-            ).fetchone()
+            row = conn.execute("SELECT * FROM requirements WHERE id = ?", (req_id,)).fetchone()
         return self._requirement_from_row(row)
 
-    def get_requirement(
-        self, *, tenant_id: int, requirement_id: str
-    ) -> RequirementRow | None:
+    def get_requirement(self, *, tenant_id: int, requirement_id: str) -> RequirementRow | None:
         with self.db.connect() as conn:
             row = conn.execute(
                 "SELECT * FROM requirements WHERE id = ? AND tenant_id = ?",
@@ -1151,9 +1131,7 @@ class PlatformStore:
         status: str | None = None,
         repository: str | None = None,
     ) -> RequirementRow | None:
-        current = self.get_requirement(
-            tenant_id=tenant_id, requirement_id=requirement_id
-        )
+        current = self.get_requirement(tenant_id=tenant_id, requirement_id=requirement_id)
         if current is None:
             return None
         now = _iso(_utc_now())
@@ -1224,9 +1202,7 @@ class PlatformStore:
                 ).fetchone()
         return self._project_context_from_row(row)
 
-    def get_project_context(
-        self, *, tenant_id: int, context_id: str
-    ) -> ProjectContextRow | None:
+    def get_project_context(self, *, tenant_id: int, context_id: str) -> ProjectContextRow | None:
         with self.db.connect() as conn:
             row = conn.execute(
                 "SELECT * FROM project_contexts WHERE id = ? AND tenant_id = ?",
@@ -1307,9 +1283,7 @@ class PlatformStore:
             ).fetchone()
         return self._context_version_from_row(row)
 
-    def get_context_version(
-        self, *, tenant_id: int, version_id: str
-    ) -> ContextVersionRow | None:
+    def get_context_version(self, *, tenant_id: int, version_id: str) -> ContextVersionRow | None:
         with self.db.connect() as conn:
             row = conn.execute(
                 "SELECT * FROM context_versions WHERE id = ? AND tenant_id = ?",
@@ -1431,9 +1405,7 @@ class PlatformStore:
         if not title_clean:
             raise ValueError("title_required")
         if requirement_id:
-            req = self.get_requirement(
-                tenant_id=tenant_id, requirement_id=requirement_id
-            )
+            req = self.get_requirement(tenant_id=tenant_id, requirement_id=requirement_id)
             if req is None:
                 raise ValueError("requirement_not_found")
             if req.project_id != project_id:
@@ -1468,9 +1440,7 @@ class PlatformStore:
 
         if policy_decision == "DENY":
             status = "REJECTED"
-        elif policy_decision == "REQUIRE_APPROVAL":
-            status = "AWAITING_APPROVAL"
-        elif policy_decision == "PAUSE":
+        elif policy_decision == "REQUIRE_APPROVAL" or policy_decision == "PAUSE":
             status = "AWAITING_APPROVAL"
         else:
             status = "READY"
@@ -1540,9 +1510,7 @@ class PlatformStore:
                         now,
                     ),
                 )
-                row = conn.execute(
-                    "SELECT * FROM plan_tasks WHERE id = ?", (task_id,)
-                ).fetchone()
+                row = conn.execute("SELECT * FROM plan_tasks WHERE id = ?", (task_id,)).fetchone()
                 plan_tasks.append(self._plan_task_from_row(row))
 
             decision_row = None
@@ -1581,14 +1549,10 @@ class PlatformStore:
             ).fetchone()
 
         plan = self._development_plan_from_row(plan_row)
-        decision = (
-            None if decision_row is None else self._decision_from_row(decision_row)
-        )
+        decision = None if decision_row is None else self._decision_from_row(decision_row)
         return plan, plan_tasks, decision
 
-    def get_development_plan(
-        self, *, tenant_id: int, plan_id: str
-    ) -> DevelopmentPlanRow | None:
+    def get_development_plan(self, *, tenant_id: int, plan_id: str) -> DevelopmentPlanRow | None:
         with self.db.connect() as conn:
             row = conn.execute(
                 "SELECT * FROM development_plans WHERE id = ? AND tenant_id = ?",
@@ -1619,9 +1583,7 @@ class PlatformStore:
             rows = conn.execute(sql, params).fetchall()
         return [self._development_plan_from_row(r) for r in rows]
 
-    def list_plan_tasks(
-        self, *, tenant_id: int, plan_id: str
-    ) -> list[PlanTaskRow]:
+    def list_plan_tasks(self, *, tenant_id: int, plan_id: str) -> list[PlanTaskRow]:
         with self.db.connect() as conn:
             rows = conn.execute(
                 "SELECT * FROM plan_tasks WHERE tenant_id = ? AND plan_id = ? "
@@ -1653,9 +1615,7 @@ class PlatformStore:
             rows = conn.execute(sql, params).fetchall()
         return [self._decision_from_row(r) for r in rows]
 
-    def get_decision(
-        self, *, tenant_id: int, decision_id: str
-    ) -> DecisionRow | None:
+    def get_decision(self, *, tenant_id: int, decision_id: str) -> DecisionRow | None:
         with self.db.connect() as conn:
             row = conn.execute(
                 "SELECT * FROM decisions WHERE id = ? AND tenant_id = ?",
@@ -1710,14 +1670,11 @@ class PlatformStore:
                 ),
             )
             conn.execute(
-                "UPDATE development_plans SET status=?, updated_at=? "
-                "WHERE id=? AND tenant_id=?",
+                "UPDATE development_plans SET status=?, updated_at=? WHERE id=? AND tenant_id=?",
                 (plan_status, now, plan.id, tenant_id),
             )
             conn.commit()
-            d_row = conn.execute(
-                "SELECT * FROM decisions WHERE id = ?", (decision_id,)
-            ).fetchone()
+            d_row = conn.execute("SELECT * FROM decisions WHERE id = ?", (decision_id,)).fetchone()
             p_row = conn.execute(
                 "SELECT * FROM development_plans WHERE id = ?", (plan.id,)
             ).fetchone()
@@ -1727,9 +1684,7 @@ class PlatformStore:
         from issue_fix_bot.platform.agent_registry import BUILTIN_AGENT_TEMPLATES
 
         for spec in BUILTIN_AGENT_TEMPLATES:
-            existing = self.get_agent_template_by_slug(
-                tenant_id=tenant_id, slug=spec["slug"]
-            )
+            existing = self.get_agent_template_by_slug(tenant_id=tenant_id, slug=spec["slug"])
             if existing is not None:
                 continue
             self.create_agent_template(
@@ -1819,13 +1774,9 @@ class PlatformStore:
             v_row = conn.execute(
                 "SELECT * FROM agent_template_versions WHERE id = ?", (version_id,)
             ).fetchone()
-        return self._agent_template_from_row(t_row), self._agent_template_version_from_row(
-            v_row
-        )
+        return self._agent_template_from_row(t_row), self._agent_template_version_from_row(v_row)
 
-    def get_agent_template(
-        self, *, tenant_id: int, template_id: str
-    ) -> AgentTemplateRow | None:
+    def get_agent_template(self, *, tenant_id: int, template_id: str) -> AgentTemplateRow | None:
         with self.db.connect() as conn:
             row = conn.execute(
                 "SELECT * FROM agent_templates WHERE id = ? AND tenant_id = ?",
@@ -1833,9 +1784,7 @@ class PlatformStore:
             ).fetchone()
         return None if row is None else self._agent_template_from_row(row)
 
-    def get_agent_template_by_slug(
-        self, *, tenant_id: int, slug: str
-    ) -> AgentTemplateRow | None:
+    def get_agent_template_by_slug(self, *, tenant_id: int, slug: str) -> AgentTemplateRow | None:
         with self.db.connect() as conn:
             row = conn.execute(
                 "SELECT * FROM agent_templates WHERE tenant_id = ? AND slug = ?",
@@ -1917,9 +1866,10 @@ class PlatformStore:
             )
             if version is None:
                 raise ValueError("template_version_not_found")
-        if project_id is not None and self.get_project(
-            tenant_id=tenant_id, project_id=project_id
-        ) is None:
+        if (
+            project_id is not None
+            and self.get_project(tenant_id=tenant_id, project_id=project_id) is None
+        ):
             raise ValueError("project_not_found")
         name_clean = name.strip() or f"{template.name} instance"
         now = _iso(_utc_now())
@@ -1953,9 +1903,7 @@ class PlatformStore:
             ).fetchone()
         return self._agent_instance_from_row(row)
 
-    def get_agent_instance(
-        self, *, tenant_id: int, instance_id: str
-    ) -> AgentInstanceRow | None:
+    def get_agent_instance(self, *, tenant_id: int, instance_id: str) -> AgentInstanceRow | None:
         with self.db.connect() as conn:
             row = conn.execute(
                 "SELECT * FROM agent_instances WHERE id = ? AND tenant_id = ?",
@@ -1992,8 +1940,7 @@ class PlatformStore:
         now = _iso(_utc_now())
         with self.db.connect() as conn:
             conn.execute(
-                "UPDATE agent_instances SET status=?, updated_at=? "
-                "WHERE id=? AND tenant_id=?",
+                "UPDATE agent_instances SET status=?, updated_at=? WHERE id=? AND tenant_id=?",
                 (status, now, instance_id, tenant_id),
             )
             conn.commit()
@@ -2054,9 +2001,7 @@ class PlatformStore:
             ).fetchone()
         return self._agent_execution_from_row(row)
 
-    def get_agent_execution(
-        self, *, tenant_id: int, execution_id: str
-    ) -> AgentExecutionRow | None:
+    def get_agent_execution(self, *, tenant_id: int, execution_id: str) -> AgentExecutionRow | None:
         with self.db.connect() as conn:
             row = conn.execute(
                 "SELECT * FROM agent_executions WHERE id = ? AND tenant_id = ?",
@@ -2169,9 +2114,7 @@ class PlatformStore:
             ).fetchone()
         return self._sandbox_instance_from_row(row)
 
-    def get_sandbox_instance(
-        self, *, tenant_id: int, sandbox_id: str
-    ) -> SandboxInstanceRow | None:
+    def get_sandbox_instance(self, *, tenant_id: int, sandbox_id: str) -> SandboxInstanceRow | None:
         with self.db.connect() as conn:
             row = conn.execute(
                 "SELECT * FROM sandbox_instances WHERE id = ? AND tenant_id = ?",
@@ -2261,8 +2204,7 @@ class PlatformStore:
         params.extend([sandbox_id, tenant_id])
         with self.db.connect() as conn:
             conn.execute(
-                f"UPDATE sandbox_instances SET {', '.join(fields)} "
-                "WHERE id=? AND tenant_id=?",
+                f"UPDATE sandbox_instances SET {', '.join(fields)} WHERE id=? AND tenant_id=?",
                 params,
             )
             conn.commit()
@@ -2284,16 +2226,15 @@ class PlatformStore:
         created_by: int | None = None,
     ) -> IntegrationRunRow:
         if orchestration_run_id:
-            run = self.get_orchestration_run(
-                tenant_id=tenant_id, run_id=orchestration_run_id
-            )
+            run = self.get_orchestration_run(tenant_id=tenant_id, run_id=orchestration_run_id)
             if run is None:
                 raise ValueError("orchestration_not_found")
             project_id = project_id or run.project_id
             plan_id = plan_id or run.plan_id
-        if project_id is not None and self.get_project(
-            tenant_id=tenant_id, project_id=project_id
-        ) is None:
+        if (
+            project_id is not None
+            and self.get_project(tenant_id=tenant_id, project_id=project_id) is None
+        ):
             raise ValueError("project_not_found")
         now = _iso(_utc_now())
         run_id = f"int_{secrets.token_hex(8)}"
@@ -2318,14 +2259,10 @@ class PlatformStore:
                 ),
             )
             conn.commit()
-            row = conn.execute(
-                "SELECT * FROM integration_runs WHERE id = ?", (run_id,)
-            ).fetchone()
+            row = conn.execute("SELECT * FROM integration_runs WHERE id = ?", (run_id,)).fetchone()
         return self._integration_run_from_row(row)
 
-    def get_integration_run(
-        self, *, tenant_id: int, run_id: str
-    ) -> IntegrationRunRow | None:
+    def get_integration_run(self, *, tenant_id: int, run_id: str) -> IntegrationRunRow | None:
         with self.db.connect() as conn:
             row = conn.execute(
                 "SELECT * FROM integration_runs WHERE id = ? AND tenant_id = ?",
@@ -2540,9 +2477,7 @@ class PlatformStore:
                 content_sha256,
                 validation_status,
                 base_sha,
-                json.dumps(file_changes, ensure_ascii=False)
-                if file_changes is not None
-                else None,
+                json.dumps(file_changes, ensure_ascii=False) if file_changes is not None else None,
                 now,
                 patch_id,
                 tenant_id,
@@ -2607,9 +2542,7 @@ class PlatformStore:
             ).fetchone()
         return self._delivery_record_from_row(row)
 
-    def get_delivery_record(
-        self, *, tenant_id: int, delivery_id: str
-    ) -> DeliveryRecordRow | None:
+    def get_delivery_record(self, *, tenant_id: int, delivery_id: str) -> DeliveryRecordRow | None:
         with self.db.connect() as conn:
             row = conn.execute(
                 "SELECT * FROM delivery_records WHERE id = ? AND tenant_id = ?",
@@ -2647,19 +2580,13 @@ class PlatformStore:
         summary: str | None = None,
         detail: dict[str, Any] | None = None,
     ) -> DeliveryRecordRow | None:
-        existing = self.get_delivery_record(
-            tenant_id=tenant_id, delivery_id=delivery_id
-        )
+        existing = self.get_delivery_record(tenant_id=tenant_id, delivery_id=delivery_id)
         if existing is None:
             return None
         now = _iso(_utc_now())
         next_status = existing.status if status is None else status
         next_branch = existing.branch if branch is None else branch
-        next_url = (
-            existing.pull_request_url
-            if pull_request_url is None
-            else pull_request_url
-        )
+        next_url = existing.pull_request_url if pull_request_url is None else pull_request_url
         next_summary = existing.summary if summary is None else summary
         next_detail = existing.detail if detail is None else detail
         with self.db.connect() as conn:
@@ -2725,14 +2652,10 @@ class PlatformStore:
                 ),
             )
             conn.commit()
-            row = conn.execute(
-                "SELECT * FROM quality_runs WHERE id = ?", (run_id,)
-            ).fetchone()
+            row = conn.execute("SELECT * FROM quality_runs WHERE id = ?", (run_id,)).fetchone()
         return self._quality_run_from_row(row)
 
-    def get_quality_run(
-        self, *, tenant_id: int, quality_run_id: str
-    ) -> QualityRunRow | None:
+    def get_quality_run(self, *, tenant_id: int, quality_run_id: str) -> QualityRunRow | None:
         with self.db.connect() as conn:
             row = conn.execute(
                 "SELECT * FROM quality_runs WHERE id = ? AND tenant_id = ?",
@@ -2762,9 +2685,7 @@ class PlatformStore:
     def latest_quality_run(
         self, *, tenant_id: int, integration_run_id: str
     ) -> QualityRunRow | None:
-        runs = self.list_quality_runs(
-            tenant_id, integration_run_id=integration_run_id, limit=1
-        )
+        runs = self.list_quality_runs(tenant_id, integration_run_id=integration_run_id, limit=1)
         return runs[0] if runs else None
 
     def update_quality_run(
@@ -2780,9 +2701,7 @@ class PlatformStore:
         started_at: str | None = None,
         finished_at: str | None = None,
     ) -> QualityRunRow | None:
-        existing = self.get_quality_run(
-            tenant_id=tenant_id, quality_run_id=quality_run_id
-        )
+        existing = self.get_quality_run(tenant_id=tenant_id, quality_run_id=quality_run_id)
         if existing is None:
             return None
         now = _iso(_utc_now())
@@ -2868,13 +2787,9 @@ class PlatformStore:
             vrow = conn.execute(
                 "SELECT * FROM workflow_versions WHERE id = ?", (version_id,)
             ).fetchone()
-        return self._workflow_definition_from_row(drow), self._workflow_version_from_row(
-            vrow
-        )
+        return self._workflow_definition_from_row(drow), self._workflow_version_from_row(vrow)
 
-    def get_workflow_version(
-        self, *, tenant_id: int, version_id: str
-    ) -> WorkflowVersionRow | None:
+    def get_workflow_version(self, *, tenant_id: int, version_id: str) -> WorkflowVersionRow | None:
         with self.db.connect() as conn:
             row = conn.execute(
                 "SELECT * FROM workflow_versions WHERE id = ? AND tenant_id = ?",
@@ -2947,9 +2862,7 @@ class PlatformStore:
                     ),
                 )
             conn.commit()
-            run_row = conn.execute(
-                "SELECT * FROM workflow_runs WHERE id = ?", (run_id,)
-            ).fetchone()
+            run_row = conn.execute("SELECT * FROM workflow_runs WHERE id = ?", (run_id,)).fetchone()
             step_rows = conn.execute(
                 "SELECT * FROM workflow_steps WHERE run_id = ? ORDER BY sort_order",
                 (run_id,),
@@ -2958,9 +2871,7 @@ class PlatformStore:
             self._workflow_step_from_row(r) for r in step_rows
         ]
 
-    def get_workflow_run(
-        self, *, tenant_id: int, run_id: str
-    ) -> WorkflowRunRow | None:
+    def get_workflow_run(self, *, tenant_id: int, run_id: str) -> WorkflowRunRow | None:
         with self.db.connect() as conn:
             row = conn.execute(
                 "SELECT * FROM workflow_runs WHERE id = ? AND tenant_id = ?",
@@ -3010,9 +2921,7 @@ class PlatformStore:
                 "WHERE id=? AND tenant_id=?",
                 (
                     existing.status if status is None else status,
-                    existing.current_step_id
-                    if current_step_id is None
-                    else current_step_id,
+                    existing.current_step_id if current_step_id is None else current_step_id,
                     existing.error if error is None else error,
                     json.dumps(
                         existing.detail if detail is None else detail,
@@ -3032,9 +2941,7 @@ class PlatformStore:
             ).fetchone()
         return None if row is None else self._workflow_run_from_row(row)
 
-    def list_workflow_steps(
-        self, *, tenant_id: int, run_id: str
-    ) -> list[WorkflowStepRow]:
+    def list_workflow_steps(self, *, tenant_id: int, run_id: str) -> list[WorkflowStepRow]:
         with self.db.connect() as conn:
             rows = conn.execute(
                 "SELECT * FROM workflow_steps WHERE tenant_id = ? AND run_id = ? "
@@ -3087,9 +2994,7 @@ class PlatformStore:
             ).fetchone()
         return None if updated is None else self._workflow_step_from_row(updated)
 
-    def cancel_pending_workflow_steps(
-        self, *, tenant_id: int, run_id: str
-    ) -> int:
+    def cancel_pending_workflow_steps(self, *, tenant_id: int, run_id: str) -> int:
         now = _iso(_utc_now())
         with self.db.connect() as conn:
             cur = conn.execute(
@@ -3101,7 +3006,6 @@ class PlatformStore:
             )
             conn.commit()
             return int(cur.rowcount or 0)
-
 
     def create_skill(
         self,
@@ -3174,9 +3078,7 @@ class PlatformStore:
                 ),
             )
             conn.commit()
-            srow = conn.execute(
-                "SELECT * FROM skills WHERE id = ?", (skill_id,)
-            ).fetchone()
+            srow = conn.execute("SELECT * FROM skills WHERE id = ?", (skill_id,)).fetchone()
             vrow = conn.execute(
                 "SELECT * FROM skill_versions WHERE id = ?", (version_id,)
             ).fetchone()
@@ -3208,9 +3110,7 @@ class PlatformStore:
             rows = conn.execute(sql, params).fetchall()
         return [self._skill_from_row(r) for r in rows]
 
-    def set_skill_enabled(
-        self, *, tenant_id: int, skill_id: str, enabled: bool
-    ) -> SkillRow | None:
+    def set_skill_enabled(self, *, tenant_id: int, skill_id: str, enabled: bool) -> SkillRow | None:
         now = _iso(_utc_now())
         with self.db.connect() as conn:
             conn.execute(
@@ -3255,8 +3155,7 @@ class PlatformStore:
         version_id = f"sklv_{secrets.token_hex(8)}"
         with self.db.connect() as conn:
             row = conn.execute(
-                "SELECT COALESCE(MAX(version_no), 0) AS m FROM skill_versions "
-                "WHERE skill_id = ?",
+                "SELECT COALESCE(MAX(version_no), 0) AS m FROM skill_versions WHERE skill_id = ?",
                 (skill_id,),
             ).fetchone()
             version_no = int(row["m"]) + 1
@@ -3303,9 +3202,7 @@ class PlatformStore:
         skill_id: str,
         published_only: bool = False,
     ) -> SkillVersionRow | None:
-        sql = (
-            "SELECT * FROM skill_versions WHERE tenant_id = ? AND skill_id = ?"
-        )
+        sql = "SELECT * FROM skill_versions WHERE tenant_id = ? AND skill_id = ?"
         params: list[Any] = [tenant_id, skill_id]
         if published_only:
             sql += " AND status = 'PUBLISHED'"
@@ -3314,9 +3211,7 @@ class PlatformStore:
             row = conn.execute(sql, params).fetchone()
         return None if row is None else self._skill_version_from_row(row)
 
-    def list_skill_versions(
-        self, *, tenant_id: int, skill_id: str
-    ) -> list[SkillVersionRow]:
+    def list_skill_versions(self, *, tenant_id: int, skill_id: str) -> list[SkillVersionRow]:
         with self.db.connect() as conn:
             rows = conn.execute(
                 "SELECT * FROM skill_versions WHERE tenant_id = ? AND skill_id = ? "
@@ -3345,8 +3240,7 @@ class PlatformStore:
         grant_id = f"sklg_{secrets.token_hex(8)}"
         with self.db.connect() as conn:
             existing = conn.execute(
-                "SELECT * FROM skill_grants WHERE tenant_id=? AND skill_id=? "
-                "AND template_id=?",
+                "SELECT * FROM skill_grants WHERE tenant_id=? AND skill_id=? AND template_id=?",
                 (tenant_id, skill_id, tpl),
             ).fetchone()
             if existing is not None:
@@ -3358,9 +3252,7 @@ class PlatformStore:
                 (grant_id, tenant_id, skill_id, tpl, created_by, now),
             )
             conn.commit()
-            row = conn.execute(
-                "SELECT * FROM skill_grants WHERE id = ?", (grant_id,)
-            ).fetchone()
+            row = conn.execute("SELECT * FROM skill_grants WHERE id = ?", (grant_id,)).fetchone()
         return self._skill_grant_from_row(row)
 
     def revoke_skill_grant(
@@ -3369,8 +3261,7 @@ class PlatformStore:
         tpl = (template_id or "").strip()
         with self.db.connect() as conn:
             cur = conn.execute(
-                "DELETE FROM skill_grants WHERE tenant_id=? AND skill_id=? "
-                "AND template_id=?",
+                "DELETE FROM skill_grants WHERE tenant_id=? AND skill_id=? AND template_id=?",
                 (tenant_id, skill_id, tpl),
             )
             conn.commit()
@@ -3402,7 +3293,6 @@ class PlatformStore:
             rows = conn.execute(sql, params).fetchall()
         return [self._skill_grant_from_row(r) for r in rows]
 
-
     def set_agent_template_enabled(
         self, *, tenant_id: int, template_id: str, enabled: bool
     ) -> AgentTemplateRow | None:
@@ -3412,8 +3302,7 @@ class PlatformStore:
         now = _iso(_utc_now())
         with self.db.connect() as conn:
             conn.execute(
-                "UPDATE agent_templates SET enabled=?, updated_at=? "
-                "WHERE id=? AND tenant_id=?",
+                "UPDATE agent_templates SET enabled=?, updated_at=? WHERE id=? AND tenant_id=?",
                 (1 if enabled else 0, now, template_id, tenant_id),
             )
             conn.commit()
@@ -3584,9 +3473,7 @@ class PlatformStore:
             ).fetchone()
         return self._orchestration_assignment_from_row(row)
 
-    def get_orchestration_run(
-        self, *, tenant_id: int, run_id: str
-    ) -> OrchestrationRunRow | None:
+    def get_orchestration_run(self, *, tenant_id: int, run_id: str) -> OrchestrationRunRow | None:
         with self.db.connect() as conn:
             row = conn.execute(
                 "SELECT * FROM orchestration_runs WHERE id = ? AND tenant_id = ?",
@@ -3726,10 +3613,7 @@ class PlatformStore:
         if completed_at is not None:
             sets.append("completed_at=?")
             params.append(completed_at)
-        sql = (
-            f"UPDATE orchestration_assignments SET {', '.join(sets)} "
-            "WHERE id=? AND tenant_id=?"
-        )
+        sql = f"UPDATE orchestration_assignments SET {', '.join(sets)} WHERE id=? AND tenant_id=?"
         params.extend([assignment_id, tenant_id])
         if expected_status is not None:
             if isinstance(expected_status, str):
@@ -3746,8 +3630,7 @@ class PlatformStore:
             cur = conn.execute(sql, params)
             conn.commit()
             if cur.rowcount == 0 and (
-                expected_status is not None
-                or expected_concurrency_released is not None
+                expected_status is not None or expected_concurrency_released is not None
             ):
                 return None
             row = conn.execute(
@@ -4051,8 +3934,7 @@ class PlatformStore:
         now = _iso(_utc_now())
         with self.db.connect() as conn:
             conn.execute(
-                "UPDATE repositories SET enabled=?, updated_at=? "
-                "WHERE tenant_id=? AND full_name=?",
+                "UPDATE repositories SET enabled=?, updated_at=? WHERE tenant_id=? AND full_name=?",
                 (1 if enabled else 0, now, tenant_id, full_name),
             )
             conn.commit()
@@ -4081,9 +3963,7 @@ class PlatformStore:
 
     def has_any_enabled_repositories(self) -> bool:
         with self.db.connect() as conn:
-            row = conn.execute(
-                "SELECT 1 FROM repositories WHERE enabled = 1 LIMIT 1"
-            ).fetchone()
+            row = conn.execute("SELECT 1 FROM repositories WHERE enabled = 1 LIMIT 1").fetchone()
         return row is not None
 
     def get_enabled_repository(self, full_name: str) -> RepoRow | None:
@@ -4750,7 +4630,6 @@ class PlatformStore:
             updated_at=row["updated_at"],
         )
 
-
     @staticmethod
     def _skill_from_row(row: Any) -> SkillRow:
         created_by = row["created_by"]
@@ -4798,7 +4677,6 @@ class PlatformStore:
             created_at=row["created_at"],
         )
 
-
     @staticmethod
     def _repo_from_row(row: Any) -> RepoRow:
         keys = row.keys() if hasattr(row, "keys") else []
@@ -4837,9 +4715,7 @@ class PlatformStore:
                 if "github_run_id" in keys and row["github_run_id"] is not None
                 else None
             ),
-            github_run_url=(
-                row["github_run_url"] if "github_run_url" in keys else None
-            ),
+            github_run_url=(row["github_run_url"] if "github_run_url" in keys else None),
             created_at=row["created_at"],
             updated_at=row["updated_at"],
         )
@@ -4890,14 +4766,10 @@ class PlatformStore:
     ) -> TaskRow:
         now = _iso(_utc_now())
         payload_json = (
-            json.dumps(client_payload, ensure_ascii=False)
-            if client_payload is not None
-            else None
+            json.dumps(client_payload, ensure_ascii=False) if client_payload is not None else None
         )
         with self.db.connect() as conn:
-            existing = conn.execute(
-                "SELECT * FROM tasks WHERE id = ?", (id,)
-            ).fetchone()
+            existing = conn.execute("SELECT * FROM tasks WHERE id = ?", (id,)).fetchone()
             if existing:
                 conn.execute(
                     "UPDATE tasks SET tenant_id=?, repository=?, issue_number=?, "
@@ -4963,9 +4835,7 @@ class PlatformStore:
 
     def get_task_by_id(self, task_id: str) -> TaskRow | None:
         with self.db.connect() as conn:
-            row = conn.execute(
-                "SELECT * FROM tasks WHERE id = ?", (task_id,)
-            ).fetchone()
+            row = conn.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
         return None if row is None else self._task_from_row(row)
 
     def list_tasks(
@@ -5000,15 +4870,12 @@ class PlatformStore:
     def count_tasks_by_status(self, *, tenant_id: int) -> dict[str, int]:
         with self.db.connect() as conn:
             rows = conn.execute(
-                "SELECT status, COUNT(*) AS n FROM tasks WHERE tenant_id = ? "
-                "GROUP BY status",
+                "SELECT status, COUNT(*) AS n FROM tasks WHERE tenant_id = ? GROUP BY status",
                 (tenant_id,),
             ).fetchall()
         return {str(r["status"]): int(r["n"]) for r in rows}
 
-    def task_stats_by_repository(
-        self, *, tenant_id: int
-    ) -> dict[str, dict[str, Any]]:
+    def task_stats_by_repository(self, *, tenant_id: int) -> dict[str, dict[str, Any]]:
         """Per-repository task counters for the workspace console."""
         with self.db.connect() as conn:
             rows = conn.execute(
@@ -5047,9 +4914,7 @@ class PlatformStore:
             conn.commit()
             if cur.rowcount <= 0:
                 return None
-            row = conn.execute(
-                "SELECT * FROM tasks WHERE id = ?", (task_id,)
-            ).fetchone()
+            row = conn.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
         return None if row is None else self._task_from_row(row)
 
     def update_task_status(
@@ -5063,9 +4928,7 @@ class PlatformStore:
     ) -> TaskRow | None:
         now = _iso(_utc_now())
         with self.db.connect() as conn:
-            row = conn.execute(
-                "SELECT * FROM tasks WHERE id = ?", (task_id,)
-            ).fetchone()
+            row = conn.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
             if row is None:
                 return None
             conn.execute(
@@ -5081,9 +4944,7 @@ class PlatformStore:
                 ),
             )
             conn.commit()
-            row = conn.execute(
-                "SELECT * FROM tasks WHERE id = ?", (task_id,)
-            ).fetchone()
+            row = conn.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
         return self._task_from_row(row)
 
     def create_task_attempt(
@@ -5118,9 +4979,7 @@ class PlatformStore:
                 )
                 row_id = int(cur.lastrowid)
             conn.commit()
-            row = conn.execute(
-                "SELECT * FROM task_attempts WHERE id = ?", (row_id,)
-            ).fetchone()
+            row = conn.execute("SELECT * FROM task_attempts WHERE id = ?", (row_id,)).fetchone()
         return self._attempt_from_row(row)
 
     def list_task_attempts(self, task_id: str) -> list[TaskAttemptRow]:
@@ -5134,8 +4993,7 @@ class PlatformStore:
     def get_latest_attempt(self, task_id: str) -> TaskAttemptRow | None:
         with self.db.connect() as conn:
             row = conn.execute(
-                "SELECT * FROM task_attempts WHERE task_id = ? "
-                "ORDER BY attempt_no DESC LIMIT 1",
+                "SELECT * FROM task_attempts WHERE task_id = ? ORDER BY attempt_no DESC LIMIT 1",
                 (task_id,),
             ).fetchone()
         return None if row is None else self._attempt_from_row(row)
@@ -5172,9 +5030,7 @@ class PlatformStore:
                 )
                 row_id = int(cur.lastrowid)
             conn.commit()
-            row = conn.execute(
-                "SELECT * FROM task_artifacts WHERE id = ?", (row_id,)
-            ).fetchone()
+            row = conn.execute("SELECT * FROM task_artifacts WHERE id = ?", (row_id,)).fetchone()
         return self._artifact_from_row(row)
 
     def list_task_artifacts(self, task_id: str) -> list[TaskArtifactRow]:
@@ -5362,9 +5218,7 @@ class PlatformStore:
         correlation_id: str | None = None,
     ) -> AuditLogRow:
         now = _iso(_utc_now())
-        detail_json = (
-            json.dumps(detail, ensure_ascii=False) if detail is not None else None
-        )
+        detail_json = json.dumps(detail, ensure_ascii=False) if detail is not None else None
         with self.db.connect() as conn:
             cur = conn.execute(
                 "INSERT INTO audit_logs "
@@ -5485,9 +5339,7 @@ class PlatformStore:
     ) -> UsageRecordRow:
         now = recorded_at or _iso(_utc_now())
         usage_id = f"usage_{secrets.token_hex(8)}"
-        detail_json = (
-            json.dumps(detail, ensure_ascii=False) if detail is not None else None
-        )
+        detail_json = json.dumps(detail, ensure_ascii=False) if detail is not None else None
         with self.db.connect() as conn:
             if task_id is not None:
                 existing = conn.execute(
@@ -5523,9 +5375,7 @@ class PlatformStore:
                 ),
             )
             conn.commit()
-            row = conn.execute(
-                "SELECT * FROM usage_records WHERE id = ?", (usage_id,)
-            ).fetchone()
+            row = conn.execute("SELECT * FROM usage_records WHERE id = ?", (usage_id,)).fetchone()
         return self._usage_from_row(row)
 
     def list_usage_records(
@@ -5551,9 +5401,7 @@ class PlatformStore:
             rows = conn.execute(sql, params).fetchall()
         return [self._usage_from_row(r) for r in rows]
 
-    def sum_usage_usd(
-        self, *, tenant_id: int, since: str | None = None
-    ) -> float:
+    def sum_usage_usd(self, *, tenant_id: int, since: str | None = None) -> float:
         sql = "SELECT COALESCE(SUM(cost_usd), 0) AS total FROM usage_records WHERE tenant_id = ?"
         params: list[Any] = [tenant_id]
         if since:

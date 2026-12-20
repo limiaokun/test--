@@ -49,9 +49,7 @@ def read_version() -> str:
         raise RuntimeError("version not found in pyproject.toml")
     py_ver = m.group(1)
     if py_ver != __version__:
-        raise RuntimeError(
-            f"version mismatch: __init__={__version__} pyproject={py_ver}"
-        )
+        raise RuntimeError(f"version mismatch: __init__={__version__} pyproject={py_ver}")
     return __version__
 
 

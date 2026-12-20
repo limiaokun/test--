@@ -30,12 +30,8 @@ def _platform(tmp_path: Path, **extra: str):
 
 def test_health_ready_with_admin(tmp_path: Path) -> None:
     settings, store, _ = _platform(tmp_path)
-    store.upsert_user_from_github(
-        {"id": 1, "login": "alice", "name": None, "avatar_url": None}
-    )
-    report = build_health_report(
-        settings=settings, store=store, repo_root=tmp_path, deep=False
-    )
+    store.upsert_user_from_github({"id": 1, "login": "alice", "name": None, "avatar_url": None})
+    report = build_health_report(settings=settings, store=store, repo_root=tmp_path, deep=False)
     assert report.ok is True
     assert report.status in {"ready", "degraded"}
     assert report.payload["admin_initialized"] is True
@@ -57,9 +53,7 @@ def test_health_degraded_without_oauth(tmp_path: Path) -> None:
         "ISSUE_FIX_BOT_SESSION_SECRET": "test-session-secret-long-enough",
     }
     settings = load_platform_settings(repo_root=tmp_path, env=env)
-    report = build_health_report(
-        settings=settings, store=store, repo_root=tmp_path, deep=False
-    )
+    report = build_health_report(settings=settings, store=store, repo_root=tmp_path, deep=False)
     assert report.ok is True
     assert report.status == "degraded"
     assert report.http_status == 200

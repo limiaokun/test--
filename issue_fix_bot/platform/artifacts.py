@@ -8,7 +8,7 @@ import shutil
 from pathlib import Path
 from typing import Any
 
-from issue_fix_bot.platform.store import PlatformStore, TaskAttemptRow, TaskArtifactRow
+from issue_fix_bot.platform.store import PlatformStore, TaskArtifactRow, TaskAttemptRow
 
 ARTIFACT_SPECS: dict[str, tuple[str, str]] = {
     "agent_result": ("agent-result.json", "application/json; charset=utf-8"),
@@ -148,8 +148,10 @@ def read_artifact_bytes(
     *,
     repo_root: Path | None = None,
 ) -> bytes | None:
-    root = artifacts_root(repo_root) if repo_root is not None else (
-        Path(store.db.path).resolve().parent / "platform-artifacts"
+    root = (
+        artifacts_root(repo_root)
+        if repo_root is not None
+        else (Path(store.db.path).resolve().parent / "platform-artifacts")
     )
     path = (root / artifact.path).resolve()
     try:

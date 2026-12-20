@@ -18,9 +18,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-_SECRET_LINE = re.compile(
-    r"(?i)(api[_-]?key|token|secret|password|credential)\s*="
-)
+_SECRET_LINE = re.compile(r"(?i)(api[_-]?key|token|secret|password|credential)\s*=")
 _SECRET_VALUE = re.compile(
     r"(?i)(sk-[A-Za-z0-9_-]{8,}|gh[pousr]_[A-Za-z0-9]{12,}|"
     r"[A-Za-z0-9_-]{32,})"
@@ -87,11 +85,7 @@ def main() -> int:
     except json.JSONDecodeError:
         print("debug models returned non-JSON output")
         return 0
-    visible = [
-        row
-        for row in rows
-        if isinstance(row, dict) and row.get("visibility") == "list"
-    ]
+    visible = [row for row in rows if isinstance(row, dict) and row.get("visibility") == "list"]
     visible.sort(key=lambda row: int(row.get("priority") or 1000))
     print("visible models:")
     for row in visible:

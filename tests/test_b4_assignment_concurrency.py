@@ -18,8 +18,7 @@ from issue_fix_bot.platform.store import PlatformStore
 def _boot(tmp: Path):
     (tmp / ".github").mkdir(exist_ok=True)
     (tmp / ".github" / "issue-fix-bot.fleet.yml").write_text(
-        "require_allowlist: false\nqueue_enabled: true\n"
-        "queue_directory: .issue-fix-bot/queue\n",
+        "require_allowlist: false\nqueue_enabled: true\nqueue_directory: .issue-fix-bot/queue\n",
         encoding="utf-8",
     )
     env = {
@@ -105,9 +104,7 @@ def test_thread_dispatch_single_winner(tmp_path: Path) -> None:
     store, env, user, tenant, asg, inst = _setup(tmp_path)
 
     def _once():
-        fresh = store.get_orchestration_assignment(
-            tenant_id=tenant.id, assignment_id=asg.id
-        )
+        fresh = store.get_orchestration_assignment(tenant_id=tenant.id, assignment_id=asg.id)
         assert fresh is not None
         return dispatch_assignment(
             store,
@@ -123,9 +120,7 @@ def test_thread_dispatch_single_winner(tmp_path: Path) -> None:
         results = [f.result() for f in as_completed(futs)]
     wins = [r for r in results if r.ok]
     assert len(wins) == 1, f"expected 1 dispatch win, got {len(wins)}"
-    final = store.get_orchestration_assignment(
-        tenant_id=tenant.id, assignment_id=asg.id
-    )
+    final = store.get_orchestration_assignment(tenant_id=tenant.id, assignment_id=asg.id)
     assert final is not None and final.status == "QUEUED"
     # Agent slot should be 1 (or released only on complete — after dispatch held)
     inst2 = store.get_agent_instance(tenant_id=tenant.id, instance_id=inst.id)
@@ -145,9 +140,7 @@ def test_thread_claim_single_started_at(tmp_path: Path) -> None:
     ).ok
 
     def _claim():
-        return mark_assignment_started_on_claim(
-            store, tenant_id=tenant.id, assignment_id=asg.id
-        )
+        return mark_assignment_started_on_claim(store, tenant_id=tenant.id, assignment_id=asg.id)
 
     with ThreadPoolExecutor(max_workers=8) as pool:
         rows = [f.result() for f in as_completed([pool.submit(_claim) for _ in range(8)])]
@@ -210,9 +203,7 @@ def test_agent_max_concurrent_blocks_second_assignment(tmp_path: Path) -> None:
 
 def _mp_claim_worker(db_path: str, tenant_id: int, assignment_id: str, out_q):
     store = PlatformStore(PlatformDB(db_path))
-    row = mark_assignment_started_on_claim(
-        store, tenant_id=tenant_id, assignment_id=assignment_id
-    )
+    row = mark_assignment_started_on_claim(store, tenant_id=tenant_id, assignment_id=assignment_id)
     out_q.put(None if row is None else row.status)
 
 
@@ -252,7 +243,5 @@ def test_multiprocess_claim_probe(tmp_path: Path) -> None:
     statuses = [out_q.get(timeout=5) for _ in range(4)]
     assert all(s == "RUNNING" for s in statuses)
     store2 = PlatformStore(PlatformDB(db_path))
-    final = store2.get_orchestration_assignment(
-        tenant_id=tenant.id, assignment_id=asg.id
-    )
+    final = store2.get_orchestration_assignment(tenant_id=tenant.id, assignment_id=asg.id)
     assert final is not None and final.status == "RUNNING"
